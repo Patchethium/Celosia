@@ -122,4 +122,14 @@ mod tests {
     ];
     _test_phonemize(text, phoneme);
   }
+
+  #[test]
+  fn test_the_before_punctuation() {
+    // punctuation has no phonemes, so "the" keeps its default reading
+    _test_phonemize("The.", vec![vec!["dh", "ax"], vec![]]);
+    _test_phonemize(
+      "the, apple",
+      vec![vec!["dh", "ax"], vec![], vec!["ae1", "p", "ax", "l"]],
+    );
+  }
 }

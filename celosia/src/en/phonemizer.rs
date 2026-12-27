@@ -209,8 +209,9 @@ impl Phonemizer {
     // the -> dh ax, but will become dh iy when followed by a vowel
     for (i, w) in words.iter().enumerate() {
       if w.to_lowercase() == "the" && i + 1 < words.len() {
-        if let Some(next) = phonemes.get(i + 1) {
-          if EN_VOWELS.contains(self.ph_map.get_by_right(&next[0]).unwrap()) {
+        // punctuation has no phonemes
+        if let Some(next) = phonemes.get(i + 1).and_then(|ph| ph.first()) {
+          if EN_VOWELS.contains(self.ph_map.get_by_right(next).unwrap()) {
             phonemes[i] = vec![23, 40];
           }
         }
