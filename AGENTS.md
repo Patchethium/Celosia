@@ -73,19 +73,39 @@ NLTK perceptron tagger (.pickle) ───────────────�
 
 `en::Phonemizer::phonemize_indices` (`celosia/src/en/phonemizer.rs`) does everything:
 
-1. `naive_split`: a regex tokenizer. It silently drops whatever it doesn't match: non-ASCII
-   letters, `$ % & / : ;`, quotes and brackets `[]`.
-2. `get_num` replaces number tokens with words. Integers above 9999 are read digit by digit.
+1. `Normalizer` (`celosia/src/en/normalizer.rs`) spells out numbers, money, dates, units and common
+   abbreviations, see [Text normalization](#text-normalization).
+2. `naive_split`: a regex tokenizer. It silently drops whatever it doesn't match: non-ASCII
+   letters, `:`, `;`, quotes and brackets `[]`.
 3. `PerceptronTagger` gives Penn Treebank tags.
 4. Each word is looked up in this order: the homograph dictionary (`homo`: word -> POS -> phonemes,
    with `match_pos` mapping Penn tags to amepd's), the normal dictionary, the LRU cache, the
    g2p model. Only g2p results are cached.
 5. `post_process`: "the" becomes `dh iy1` before a vowel.
 
-The output has one inner `Vec` per token after number expansion, with an **empty `Vec` for
+The output has one inner `Vec` per token after normalization, with an **empty `Vec` for
 punctuation**. The punctuation character itself is lost, so a caller can't tell `,` from `?`.
 `phonemize` returns symbols, `phonemize_indices` ids. `phonemize` needs `&mut self`, because of
 the cache.
+
+### Text normalization
+
+The grammar is the `zyphra-textnorm` crate, chosen in December 2026 over writing our own: it is made
+for TTS, needs no downloads, and also covers dahlia's Japanese and Mandarin, and German and French
+(one Cargo feature per language, so enable only what a frontend uses). `num2words` has no German,
+and `num2words2-core` is LGPL.
+
+- **The version is pinned exactly.** A new version can read the same text differently, which
+  changes the phonemes a model gets. After changing it, compare the output on a corpus.
+- `Normalizer` works around what hurts the dictionary lookup: it separates dotted letters ("U.S." is
+  otherwise joined to "US" and read as "us") and AM/PM, and reads out one by one the digits of
+  a sentence that the grammar gives up on.
+- It added about 7 MB to a release binary, and it needs Rust 1.88. Its tables are built on the first
+  call, which takes about 0.3 s; an app can hide that by phonemizing something at startup.
+- Checked on 2,184 LJSpeech sentences against the hand-written number code it replaced: the 1,779
+  without numbers, abbreviations or `--` kept exactly the same phonemes.
+- For other languages, seen while trying it: German gives "ein und zwanzig" for 21 in three words,
+  and Chinese reads a mobile number as one large number.
 
 ### Ids and their offsets
 
@@ -153,15 +173,10 @@ The error rates in `train/README.md` were measured before inference had a causal
 All were reproduced in December 2026, and no test covers them. Remove an entry when it is fixed,
 and add a regression test with the fix.
 
-- **Numbers**:
-  - "0" becomes `eh1`: `spell_as_digit(0)` returns nothing, so the digit falls through to g2p.
-  - The token after an expanded number is never checked, so the middle of "5 5 5" goes to g2p.
-  - `spell_as_is` drops the minus sign.
-  - A fraction is parsed as an integer, so 1.05 is read "one point five".
-  - Integers that overflow `i64` go to g2p.
-  - The docs of `spell_as_is` and `spell_as_digit` in `en/mod.rs` have their outputs swapped.
-- **Lost text**: "café naïve" loses its accented letters and splits there; "it’s" with a curly apostrophe splits in
-  two; "$19.95" loses its dollars. Titles and acronyms ("Dr.", "HTML") are read as words.
+- **Acronyms** without dots are read as words or guessed by g2p ("HTML", "FBI"), as is "Ph.D.".
+- **A middle initial "I." is read as a numeral**: "Robert I. Bouck" becomes "Robert the first."
+  (`zyphra-textnorm`).
+- **Accented letters are lost**: "café naïve" becomes three fragments without them.
 - **Characters outside the alphabet map to id 0 (`<pad>`)** in `char2idx`, instead of an error.
 
 ## dahlia, the consumer

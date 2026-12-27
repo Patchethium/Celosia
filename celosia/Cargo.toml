@@ -2,6 +2,7 @@
 name = "celosia"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
 authors = ["Patchethium"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -23,6 +24,11 @@ itertools = "0.13.0"
 bitcode = { version = "0.6.3", features = ["serde"] }
 zstd = "0.13.2"
 hashbrown = { version = "0.15.0", features = ["serde"] }
+# pinned: another version may read a text differently, which changes the phonemes
+zyphra-textnorm = { version = "=0.4.3", default-features = false, features = [
+  "prepass",
+  "lang-en",
+] }
 
 [dev-dependencies]
 criterion = { version = "0.5.0", features = ["html_reports"] }

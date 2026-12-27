@@ -70,6 +70,7 @@ mod tests {
       vec!["m", "ay1", "n", "ax", "s"],
       vec!["t", "uw1"],
       vec!["hh", "ah1", "n", "d", "r", "ih0", "d"],
+      vec!["ax", "n", "d"],
       vec!["s", "eh1", "v", "ax", "n", "t", "iy0"],
       vec!["th", "r", "iy1"],
       vec!["p", "oy1", "n", "t"],
@@ -131,5 +132,19 @@ mod tests {
       "the, apple",
       vec![vec!["dh", "ax"], vec![], vec!["ae1", "p", "ax", "l"]],
     );
+  }
+
+  #[test]
+  fn test_dashes() {
+    // each dash is punctuation, not a word for the g2p model
+    _test_phonemize(
+      "one -- two",
+      vec![vec!["w", "ah1", "n"], vec![], vec![], vec!["t", "uw1"]],
+    );
+  }
+
+  #[test]
+  fn test_curly_apostrophe() {
+    _test_phonemize("it\u{2019}s", vec![vec!["ih1", "t", "s"]]);
   }
 }

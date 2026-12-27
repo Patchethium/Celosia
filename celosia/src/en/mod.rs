@@ -12,26 +12,19 @@
 //! println!("{:?}", phonemes);
 //! ```
 //! ### Numbers
-//! By default the module decides how to spell out numbers according
-//! to some very simple rules, you can specify the way it is spelled out by
-//! calling the corresponding functions:
-//! ```
-//! use celosia::en::number::{spell_as_is, spell_as_digit};
-//!
-//! let num: i64 = -12345;
-//! spell_as_is(num); // [minus, one, two, three, four, five]
-//! spell_as_digit(num); // [minus, twelve, thousand, three, hundred, forty, five]
-//! ```
+//! Numbers, money, dates, times and common abbreviations are spelled out as words before the
+//! dictionary lookup, see [`Normalizer`].
 
 pub(crate) mod constant;
 pub(crate) mod phonemizer;
 
-pub mod number;
+pub mod normalizer;
 pub mod tagger;
 pub mod tokenizer;
 
 // re-exports
 pub use constant::{EN_ALPHABET, EN_PHONEME, PHONEMIZER_DATA};
+pub use normalizer::Normalizer;
 pub use phonemizer::parse_data;
 pub use phonemizer::Phonemizer;
 pub use phonemizer::{HomoDict, NormalDict, PhonemizerData};

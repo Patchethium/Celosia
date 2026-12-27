@@ -26,7 +26,6 @@ mod tests {
 
   #[test]
   fn test_large_number() {
-    // numbers too long will be interpreted one by one
     let text = "The speed of light is 299792458 m/s";
     let phonemes = vec![
       vec!["dh", "ax"],
@@ -35,16 +34,23 @@ mod tests {
       vec!["l", "ay1", "t"],
       vec!["ih1", "z"],
       vec!["t", "uw1"],
+      vec!["hh", "ah1", "n", "d", "r", "ih0", "d"],
+      vec!["n", "ay1", "n", "t", "iy0"],
       vec!["n", "ay1", "n"],
-      vec!["n", "ay1", "n"],
+      vec!["m", "ih1", "l", "y", "ax", "n"],
       vec!["s", "eh1", "v", "ax", "n"],
-      vec!["n", "ay1", "n"],
+      vec!["hh", "ah1", "n", "d", "r", "ih0", "d"],
+      vec!["n", "ay1", "n", "t", "iy0"],
       vec!["t", "uw1"],
+      vec!["th", "aw1", "z", "ax", "n", "d"],
       vec!["f", "ao1", "r"],
-      vec!["f", "ay1", "v"],
+      vec!["hh", "ah1", "n", "d", "r", "ih0", "d"],
+      vec!["ax", "n", "d"],
+      vec!["f", "ih1", "f", "t", "iy0"],
       vec!["ey1", "t"],
-      vec!["eh1", "m"],
-      vec!["eh1", "s"],
+      vec!["m", "iy1", "t", "axr", "z"],
+      vec!["p", "er1"],
+      vec!["s", "eh1", "k", "ax", "n", "d"],
     ];
     _test_phonemize(text, phonemes);
   }
@@ -60,6 +66,7 @@ mod tests {
       vec!["m", "ay1", "n", "ax", "s"],
       vec!["t", "uw1"],
       vec!["hh", "ah1", "n", "d", "r", "ih0", "d"],
+      vec!["ax", "n", "d"],
       vec!["s", "eh1", "v", "ax", "n", "t", "iy0"],
       vec!["th", "r", "iy1"],
       vec!["p", "oy1", "n", "t"],
@@ -83,9 +90,11 @@ mod tests {
       vec!["w", "ah1", "n"],
       vec!["t", "uw1"],
       vec!["th", "r", "iy1"],
+      vec![],
       vec!["f", "ao1", "r"],
       vec!["f", "ay1", "v"],
       vec!["s", "ih1", "k", "s"],
+      vec![],
       vec!["s", "eh1", "v", "ax", "n"],
       vec!["ey1", "t"],
       vec!["n", "ay1", "n"],
@@ -93,5 +102,22 @@ mod tests {
       vec![],
     ];
     _test_phonemize(text, phonemes);
+  }
+
+  #[test]
+  fn test_zero() {
+    let text = "I have 0 books";
+    let phonemes = vec![
+      vec!["ay1"],
+      vec!["hh", "ae1", "v"],
+      vec!["z", "iy1", "r", "ow0"],
+      vec!["b", "uh1", "k", "s"],
+    ];
+    _test_phonemize(text, phonemes);
+  }
+
+  #[test]
+  fn test_consecutive_numbers() {
+    _test_phonemize("5 5 5", vec![vec!["f", "ay1", "v"]; 3]);
   }
 }

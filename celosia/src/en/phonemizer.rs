@@ -12,7 +12,7 @@ use zstd;
 use super::constant::{
   EN_ALPHABET, EN_PHONEME, EN_VOWELS, PHONEMIZER_DATA, PUNCTUATION, UNK_TOKEN,
 };
-use super::number::get_num;
+use super::normalizer::Normalizer;
 use super::tagger::PerceptronTagger;
 use super::tagger::{TaggerClasses, TaggerTagdict, TaggerWeight};
 use super::tokenizer::naive_split;
@@ -43,8 +43,8 @@ pub fn parse_data(data: &[u8]) -> Result<PhonemizerData> {
 /// The all-in-one phonemizer for English.
 ///
 /// It transforms a whole sentence into phonemes, by:
+/// - Normalizing the text, i.e. spelling out numbers and abbreviations
 /// - Splitting the sentence into words and punctuation
-/// - Normalizing the words
 /// - Get the POS tag with an average perceptron tagger
 /// - Checking for homophones and disambiguate them with POS tags
 /// - Checking for normal words. Those POS tags don't match any homophones
@@ -65,6 +65,7 @@ pub fn parse_data(data: &[u8]) -> Result<PhonemizerData> {
 /// Note: the initialization of the phonemizer is quite heavy (takes one whole second), so it is recommended
 /// to keep the instance alive and reuse it.
 pub struct Phonemizer {
+  normalizer: Normalizer,
   char_map: BiMap<char, usize>,
   ph_map: BiMap<&'static str, usize>,
   normal: NormalDict,
@@ -94,6 +95,7 @@ impl Phonemizer {
       x => Some(LruCache::new(NonZeroUsize::new(x).unwrap())),
     };
     Self {
+      normalizer: Normalizer::default(),
       char_map,
       ph_map,
       normal,
@@ -139,20 +141,9 @@ impl Phonemizer {
   /// ```
   // TODO: `clone()` are everywhere and may drag the performance down
   pub fn phonemize_indices(&mut self, text: &str) -> Vec<Vec<usize>> {
-    let mut words = naive_split(text);
+    let text = self.normalizer.normalize(text);
+    let words = naive_split(&text);
     let mut result: Vec<Vec<usize>> = Vec::new();
-
-    // check for numbers
-    let mut i = 0;
-    while i < words.len() {
-      if let Ok(transformed) = get_num(words[i]) {
-        let len = transformed.len();
-        words.remove(i);
-        words.splice(i..i, transformed.into_iter());
-        i += len;
-      }
-      i += 1;
-    }
 
     let data = self.tagger.tag(&words, false, true);
 

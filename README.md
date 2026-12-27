@@ -14,7 +14,7 @@
 
 | Language | Phonemes | Status |
 | --- | --- | --- |
-| English | ARPAbet with stress (`amepd`) | Works, with rough edges in numbers, abbreviations and non-ASCII text |
+| English | ARPAbet with stress (`amepd`) | Works, with rough edges in acronyms and non-ASCII letters |
 | Japanese | romaji with pitch accent | Planned |
 | Mandarin Chinese | pinyin with tones | Planned |
 | French, German | `prosodylab` | G2P[^2] training only, no phonemizer yet |
@@ -23,7 +23,7 @@ The Python wrapper is planned too.
 
 ## Usage
 
-The crate isn't published yet, so depend on the repository:
+The crate isn't published yet, so depend on the repository (Rust 1.88 or newer):
 
 ```toml
 [dependencies]
@@ -51,7 +51,7 @@ This section briefly introduces the phonemization pipeline for each language.
 
 #### English
 
-1. Split the sentence into words and punctuation, and spell out numbers.
+1. Spell out numbers, dates, money and abbreviations with `zyphra-textnorm`, and split the sentence into words and punctuation.
 2. Look up words in `amepd` for spelling and stress.
 3. For words that have multiple spellings, use the POS tag provided by `amepd` and an `Averaged Perceptron Tagger` to disambiguate them.
 4. For OOV (out-of-vocabulary) words, predict the spelling with a g2p[^2] model.
