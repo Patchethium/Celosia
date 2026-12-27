@@ -116,7 +116,7 @@ pub fn pack_en(path: &str, output: &str) -> Result<()> {
   let encoded =
     bitcode::serialize::<PhonemizerData>(&((normal, homo), (weight, tagdict, classes), trf))?;
   let o = File::create(output)?;
-  let mut encoder = Encoder::new(o, 0)?;
+  let mut encoder = Encoder::new(o, 19)?;
   encoder.write_all(&encoded)?;
   encoder.finish()?;
   Ok(())

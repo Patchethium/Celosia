@@ -8,6 +8,8 @@ use anyhow::{Context, Result};
 use ndarray::{concatenate, prelude::*};
 use serde::{Deserialize, Serialize};
 
+use crate::quantized::Quantized;
+
 use super::constant::is_chinese;
 use super::lexicon::{to_string, Lexicon};
 
@@ -32,8 +34,7 @@ pub struct Tensor {
 
 #[derive(Serialize, Deserialize)]
 pub enum TensorData {
-  /// The bits of half precision floats.
-  F16(Vec<u16>),
+  Int8(Quantized),
   F32(Vec<f32>),
   Index(Vec<u16>),
 }
@@ -162,7 +163,7 @@ impl Loader {
       .remove(name)
       .with_context(|| format!("no tensor {name}"))?;
     let data = match tensor.data {
-      TensorData::F16(bits) => bits.into_iter().map(f16_to_f32).collect(),
+      TensorData::Int8(data) => data.to_f32(),
       TensorData::F32(data) => data,
       TensorData::Index(data) => data.into_iter().map(f32::from).collect(),
     };
@@ -836,15 +837,4 @@ fn sinkhorn(logits: Array2<f32>) -> Array2<f32> {
     }
   }
   x.mapv(|x| x as f32)
-}
-
-fn f16_to_f32(bits: u16) -> f32 {
-  let sign = if bits >> 15 == 1 { -1.0 } else { 1.0 };
-  let exponent = i32::from(bits >> 10 & 0x1f);
-  let fraction = f32::from(bits & 0x3ff) / 1024.0;
-  match exponent {
-    0 => sign * fraction * 2f32.powi(-14),
-    31 => f32::NAN,
-    _ => sign * (1.0 + fraction) * 2f32.powi(exponent - 15),
-  }
 }

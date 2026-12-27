@@ -18,6 +18,7 @@ fn argmax(a: ArrayView1<f32>) -> usize {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Linear {
+  #[serde(with = "crate::quantized::matrix")]
   pub weight: Array2<f32>,
   pub bias: Array1<f32>,
 }
@@ -30,6 +31,7 @@ impl Linear {
 
 #[derive(Serialize, Deserialize)]
 pub struct Embedding {
+  #[serde(with = "crate::quantized::matrix")]
   pub weight: Array2<f32>, // [vocab_size, d_model]
 }
 

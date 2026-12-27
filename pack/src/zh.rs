@@ -3,6 +3,7 @@ use std::fs::{self, File};
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context, Result};
+use celosia::quantized::Quantized;
 use celosia::zh::{PolyphoneData, Tensor, TensorData};
 use serde::Deserialize;
 use serde_pickle as pickle;
@@ -201,6 +202,25 @@ fn single_char(s: &str) -> Option<char> {
   chars.next().filter(|_| chars.next().is_none())
 }
 
+fn f16_to_f32(bits: u16) -> f32 {
+  let sign = if bits >> 15 == 1 { -1.0 } else { 1.0 };
+  let exponent = i32::from(bits >> 10 & 0x1f);
+  let fraction = f32::from(bits & 0x3ff) / 1024.0;
+  match exponent {
+    0 => sign * fraction * 2f32.powi(-14),
+    31 => f32::NAN,
+    _ => sign * (1.0 + fraction) * 2f32.powi(exponent - 15),
+  }
+}
+
+/// Only matrices are worth quantizing.
+fn floats(values: Vec<f32>, shape: &[usize]) -> TensorData {
+  match shape {
+    [_, .., row_len] => TensorData::Int8(Quantized::new(&values, *row_len)),
+    _ => TensorData::F32(values),
+  }
+}
+
 /// Reads g2pS's weights: the length of a JSON header, the header, and the tensors.
 fn read_tensors(path: &Path) -> Result<Vec<(String, Tensor)>> {
   let bytes = fs::read(path)?;
@@ -212,17 +232,19 @@ fn read_tensors(path: &Path) -> Result<Vec<(String, Tensor)>> {
     .map(|(name, dtype, shape, offset, len)| {
       let bytes = &data[offset..offset + len];
       let data = match dtype.as_str() {
-        "<f2" => TensorData::F16(
+        "<f2" => floats(
           bytes
             .chunks_exact(2)
-            .map(|b| u16::from_le_bytes(b.try_into().unwrap()))
+            .map(|b| f16_to_f32(u16::from_le_bytes(b.try_into().unwrap())))
             .collect(),
+          &shape,
         ),
-        "<f4" => TensorData::F32(
+        "<f4" => floats(
           bytes
             .chunks_exact(4)
             .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
             .collect(),
+          &shape,
         ),
         "<i8" => TensorData::Index(
           bytes

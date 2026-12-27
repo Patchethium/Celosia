@@ -39,7 +39,7 @@ jieba-rs = { version = "=0.12.1", optional = true }
 [features]
 # Japanese, adds about 25 MB for the dictionary and the e2k models
 ja = ["dep:haqumei", "dep:e2k"]
-# Mandarin, adds about 11 MB for the dictionaries and the polyphone model
+# Mandarin, adds about 8 MB for the dictionaries and the polyphone model
 zh = ["dep:jieba-rs", "zyphra-textnorm/lang-zh"]
 
 [dev-dependencies]

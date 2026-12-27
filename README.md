@@ -41,7 +41,7 @@ fn main() {
 }
 ```
 
-There is one list of phonemes per word, and an empty one per punctuation mark. `phonemize_symbols` returns a flat list with pauses and word boundaries instead, like the languages below. The dictionary and the models are embedded in the crate (about 15 MB), so nothing is downloaded at runtime.
+There is one list of phonemes per word, and an empty one per punctuation mark. `phonemize_symbols` returns a flat list with pauses and word boundaries instead, like the languages below. The dictionary and the models are embedded in the crate (about 6 MB), so nothing is downloaded at runtime.
 
 Japanese needs the `ja` feature, which downloads its dictionary (17 MB) at build time and embeds it.
 English words in the text are read in katakana by [e2k](https://github.com/Patchethium/e2k). It needs

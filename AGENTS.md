@@ -197,7 +197,8 @@ works offline, and returns dahlia's format as the Japanese one does.
 
 - **The polyphone model** (`celosia/src/zh/polyphone.rs`) is g2pS-Pro, fine-tuned by dahlia
   (`../dahlia/runs/g2ps-finetune/`, with its error rates). It is a port of the NumPy runtime there, and gave
-  the same reading at all 11,099 polyphones of 2,600 sentences.
+  the same reading at all 11,099 polyphones of 2,600 sentences. That and the error rates below were measured
+  before its weights were stored as [int8](#the-asset-pack).
   - It takes the words around a character as input. The original's lexicon says nothing about its
     source, so CC-CEDICT is used in its place, which costs next to nothing: 33 errors instead of 31 on
     372 hard positions, 98.75% instead of 98.87% on CPP.
@@ -237,7 +238,7 @@ It only converts types. On 14,590 sentences it gave exactly what Rust gives.
 - English keeps the g2p results of 65,536 words per thread instead of 128, as a corpus repeats them.
 - Equal symbols are the same Python object, so a corpus takes little memory.
 - Sentence marks (`?`, `!`, `.` before the last `sil`) are left to dahlia, which gets them from the text.
-- The wheel (53 MB) doesn't include `third_party/`. Add it before publishing the wheel anywhere, since
+- The wheel (40 MB, of which 17 MB are the Japanese dictionary) doesn't include `third_party/`. Add it before publishing the wheel anywhere, since
   CC-CEDICT has to be credited.
 
 ### Ids and their offsets
@@ -264,12 +265,17 @@ at each step (no KV cache).
 
 ### The asset pack
 
-`celosia/src/en/data/en.pack.zst` (15 MB, committed) is a zstd-compressed `bitcode` serialization
+`celosia/src/en/data/en.pack.zst` (6 MB, committed) is a zstd-compressed `bitcode` serialization
 of the `PhonemizerData` tuple: dictionaries, tagger and model weights.
 
 - `bitcode` isn't self-describing. Changing the fields, their order or their types in anything
   reachable from `PhonemizerData` (including the structs in `g2p/model.rs`) breaks loading until
   the asset is rebuilt. bitcode also doesn't promise a stable format across major versions.
+- **The weight matrices are stored as int8**, with a scale per row (`celosia/src/quantized.rs`), here and in
+  the Mandarin model. They are `f32` again after loading, so speed and memory don't change. Vectors stay `f32`.
+  - It took 13 MB off the wheel. Of 6,000 English sentences 6 changed, and of 5,590 Mandarin ones 10, for
+    better and worse. On 5,306 dictionary words the g2p model's error rate stayed at 3.2%.
+  - int4 would save another 1.8 MB for English, but changed 5% of the words instead of 0.15%.
 - Loading decompresses everything and takes about 0.17 s in a release build (measured), so keep
   one `Phonemizer` and reuse it.
 
