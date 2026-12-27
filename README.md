@@ -6,9 +6,44 @@
 
 </div>
 
-`Celosia` (/siːˈloʊʃiə/ see-LOH-shee-ə) is a Rust crate that turns a sentence of natural language into its phoneme transcript automatically. It supports English (amepd), Japanese (romaji), Mandarin (pinyin), French and German (prosodylab), with language-specific data (stress, accent and tones).
+`Celosia` (/siːˈloʊʃiə/ see-LOH-shee-ə) is a Rust crate that turns a sentence of natural language into its phoneme transcript automatically, with language-specific data (stress, accent and tones). It is meant as the text frontend of a text-to-speech system, both for local inference in desktop apps and, through a Python wrapper, for preparing training data.
 
 **🚧 WIP, DO NOT USE 🚧**
+
+## Status
+
+| Language | Phonemes | Status |
+| --- | --- | --- |
+| English | ARPAbet with stress (`amepd`) | Works, with rough edges in numbers, abbreviations and non-ASCII text |
+| Japanese | romaji with pitch accent | Planned |
+| Mandarin Chinese | pinyin with tones | Planned |
+| French, German | `prosodylab` | G2P[^2] training only, no phonemizer yet |
+
+The Python wrapper is planned too.
+
+## Usage
+
+The crate isn't published yet, so depend on the repository:
+
+```toml
+[dependencies]
+celosia = { git = "https://github.com/Patchethium/Celosia.git" }
+```
+
+```rust
+use celosia::en::Phonemizer;
+
+fn main() {
+  // loading takes a while, so keep the instance and reuse it
+  let mut phonemizer = Phonemizer::default();
+  println!("{:?}", phonemizer.phonemize("Hello, world!"));
+  // [["hh", "ax", "l", "ow1"], [], ["w", "er1", "l", "d"], []]
+}
+```
+
+There is one list of phonemes per word, and an empty one per punctuation mark. The dictionary and the models are embedded in the crate (about 15 MB), so nothing is downloaded at runtime.
+
+There is also a small [GUI demo](examples/demo-en): `cargo run -p demo-en --release`.
 
 ## Overview
 
@@ -16,33 +51,33 @@ This section briefly introduces the phonemization pipeline for each language.
 
 #### English
 
-1. Look up words in `amepd` for spelling and stress.
-2. For words that have multiple spellings, use the POS tag provided by `amepd` and a `Averaged Perceptron Tagger` to disambiguate them.
-3. For OOV (out-of-vocabulary) words, predict the spelling with a g2p[^2] model.
+1. Split the sentence into words and punctuation, and spell out numbers.
+2. Look up words in `amepd` for spelling and stress.
+3. For words that have multiple spellings, use the POS tag provided by `amepd` and an `Averaged Perceptron Tagger` to disambiguate them.
+4. For OOV (out-of-vocabulary) words, predict the spelling with a g2p[^2] model.
 
-#### Japanese
+#### Japanese (planned)
 
-1. Retrieve the full context label from the text with `openjtalk-rs`.
+1. Retrieve the full context label from the text with Open JTalk.
 2. Parse the context label, retrieve accent phrases and their mora boundary information.
-4. We ignore OOV words for the UTF code doesn't contain any information of spelling.
 
-#### Mandarin Chinese
+#### Mandarin Chinese (planned)
 
 1. Segment text with `jieba-rs` into words.
 2. Look up words in `CC-CEDICT` for pinyin and tones.
-3. For words that have multiple spellings, use a CRF model to disambiguate them.
-4. We ignore OOV words for the UTF code doesn't contain any information of spelling.
+3. For words that have multiple spellings, use a model to disambiguate them.
+4. Apply tone sandhi.
 
-#### French & German
+#### French & German (planned)
 
-Thanks for the orthography, French & German generally don't have the disambiguation (i.e. one word, multiple spelling) problem that is commonly seen in the languages above.  
+Thanks to the orthography, French & German generally don't have the disambiguation (i.e. one word, multiple spellings) problem that is commonly seen in the languages above.
 
-1. Look up words in `prosody-lab`'s dictionaries.
-2. For OOVs, we predict the spelling with a g2p[^2] model.
+1. Look up words in `prosodylab`'s dictionaries.
+2. For OOVs, predict the spelling with a g2p[^2] model.
 
 ### G2P
 
-The `G2P` model we're using is a seq2seq transformer model, you can find more information in [the module](src/g2p).
+The `G2P` model is a small seq2seq transformer, trained with PyTorch in [train](train/README.md) and run in Rust by [the g2p module](celosia/src/g2p).
 
 ## Development
 
@@ -50,10 +85,15 @@ The `G2P` model we're using is a seq2seq transformer model, you can find more in
 # test
 cargo test
 # benchmark
-cargo bench
+cargo bench -p celosia
 # build
 cargo build --release
 ```
+
+- [celosia](celosia): the library
+- [pack](pack/README.md): packs the dictionary, the POS tagger and the G2P model into the file embedded in the library
+- [train](train/README.md): trains the G2P model
+- [AGENTS.md](AGENTS.md): architecture, known bugs and conventions, for contributors and coding agents
 
 ## License
 
@@ -70,9 +110,9 @@ Celosia<sup>[wikipedia](https://en.wikipedia.org/wiki/Celosia)</sup> is a small 
 The 3-rd party licences can be referred at [third_party/README.md](third_party/README.md).
 
 [^1]: `Phonemize` here refers to the procedure of transforming one or more word(s) into a phoneme sequence:  
-"hello, world" -> "hh ax l ow1 _ w er1 l d" # Yes  
+"hello, world" -> "hh ax l ow1", "", "w er1 l d" # Yes  
 "world" -> "w er1 l d" # Yes
 
 [^2]: `G2P`/`g2p` here refers to the procedure of transforming one single word into a phoneme sequence:  
-"hello, world" -> "hh ax l ow1 _ w er1 l d" # No  
+"hello, world" -> "hh ax l ow1", "", "w er1 l d" # No  
 "world" -> "w er1 l d" # Yes
