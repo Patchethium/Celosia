@@ -14,10 +14,14 @@
 //! ### Numbers
 //! Numbers, money, dates, times and common abbreviations are spelled out as words before the
 //! dictionary lookup, see [`Normalizer`].
+//! ### Acronyms
+//! "FBI", "APIs" and the end of "MySQL" are read letter by letter, as one word.
 
+pub(crate) mod acronym;
 pub(crate) mod constant;
 pub(crate) mod phonemizer;
 
+pub mod ngram;
 pub mod normalizer;
 pub mod tagger;
 pub mod tokenizer;

@@ -50,11 +50,33 @@ impl Normalizer {
       Some(_) => c[0].to_string(),
       None => format!("{} M", &c[2]),
     });
+    let text = text.chars().map(without_accent).collect::<String>();
     // a sentence the grammar can't parse keeps its digits
     DIGIT
       .replace_all(&text, |c: &Captures| {
         format!(" {} ", DIGIT_WORDS[c[0].parse::<usize>().unwrap()])
       })
       .into_owned()
+  }
+}
+
+/// "é" -> "e", for loanwords and names. The dictionary has only ASCII letters.
+fn without_accent(c: char) -> char {
+  match c {
+    'à'..='å' => 'a',
+    'À'..='Å' => 'A',
+    'ç' => 'c',
+    'Ç' => 'C',
+    'è'..='ë' => 'e',
+    'È'..='Ë' => 'E',
+    'ì'..='ï' => 'i',
+    'Ì'..='Ï' => 'I',
+    'ñ' => 'n',
+    'Ñ' => 'N',
+    'ò'..='ö' | 'ø' => 'o',
+    'Ò'..='Ö' | 'Ø' => 'O',
+    'ù'..='ü' => 'u',
+    'Ù'..='Ü' => 'U',
+    c => c,
   }
 }

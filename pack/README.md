@@ -38,6 +38,14 @@ cargo run --release -- --lang en --assets /path/to/your/directory
 
 And you'll get a `en.pack.zst` file in the same directory, or you can specify it with `--out` or `-o`.
 
+### N-gram model
+
+This model tells acronyms from words. It is trained on the dictionary in `celosia`'s `en.pack.zst`, so it needs no other files. Run it from the root of the repository, after replacing that file:
+
+```bash
+cargo run --release -p pack -- --lang en-ngram --output celosia/src/en/data/ngram.pack.zst
+```
+
 ## Japanese
 
 UnImplemented

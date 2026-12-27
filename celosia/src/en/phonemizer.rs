@@ -9,9 +9,11 @@ use bitcode;
 use lru::LruCache;
 use zstd;
 
+use super::acronym;
 use super::constant::{
   EN_ALPHABET, EN_PHONEME, EN_VOWELS, PHONEMIZER_DATA, PUNCTUATION, UNK_TOKEN,
 };
+use super::ngram::{NGram, NGRAM_DATA};
 use super::normalizer::Normalizer;
 use super::tagger::PerceptronTagger;
 use super::tagger::{TaggerClasses, TaggerTagdict, TaggerWeight};
@@ -45,6 +47,7 @@ pub fn parse_data(data: &[u8]) -> Result<PhonemizerData> {
 /// It transforms a whole sentence into phonemes, by:
 /// - Normalizing the text, i.e. spelling out numbers and abbreviations
 /// - Splitting the sentence into words and punctuation
+/// - Reading acronyms letter by letter
 /// - Get the POS tag with an average perceptron tagger
 /// - Checking for homophones and disambiguate them with POS tags
 /// - Checking for normal words. Those POS tags don't match any homophones
@@ -72,6 +75,7 @@ pub struct Phonemizer {
   homo: HomoDict,
   tagger: PerceptronTagger,
   g2p: G2P,
+  ngram: NGram,
   punc_map: HashSet<char>,
   cache: Option<LruCache<String, Vec<usize>>>,
 }
@@ -102,6 +106,7 @@ impl Phonemizer {
       homo,
       tagger,
       g2p,
+      ngram: NGram::load(NGRAM_DATA).unwrap(),
       punc_map,
       cache,
     }
@@ -147,45 +152,112 @@ impl Phonemizer {
 
     let data = self.tagger.tag(&words, false, true);
 
-    for (word, tag, _) in data.iter() {
+    for (i, (word, tag, _)) in data.iter().enumerate() {
       if word.len() == 1 && self.punc_map.contains(&word.chars().next().unwrap()) {
         result.push(vec![]);
         continue;
       }
-      let word = word.clone().to_lowercase();
-      let tag = tag.clone();
-      let mut flag = true;
-      if let Some(ph_map) = self.homo.get(&word) {
-        for (possible_pos, ph) in ph_map.iter() {
-          if match_pos(&tag, possible_pos) {
-            flag = false;
-            result.push(ph.clone());
-            break;
-          }
-        }
-      }
-      if flag {
-        if let Some(ph) = self.normal.get(&word) {
-          result.push(ph.clone())
-        } else {
-          // not found in dictionary, use g2p to predict the possible spelling
-          // first check if it's inside cache
-          let cached = self.cache.as_mut().and_then(|cache| cache.get(&word));
-          if let Some(ph) = cached {
-            result.push(ph.to_owned())
-          } else {
-            let char_indices = self.char2idx(&word);
-            let ph_indices = self.g2p.inference(char_indices);
-            result.push(ph_indices.to_owned()); // clone also happens here.
-            if let Some(cache) = &mut self.cache {
-              cache.put(word, ph_indices);
-            }
-          }
-        }
-      }
+      let shouted = [i.checked_sub(1), Some(i + 1)]
+        .into_iter()
+        .flatten()
+        .filter_map(|j| words.get(j))
+        .any(|w| self.is_shouted(w));
+      result.push(self.read_word(word, tag, shouted));
     }
     self.post_process(&words, &mut result);
     result
+  }
+
+  /// The phonemes of one word, which may be an acronym.
+  fn read_word(&mut self, word: &str, tag: &str, shouted: bool) -> Vec<usize> {
+    if let Some(phonemes) = acronym::exception(word) {
+      return phonemes
+        .split(' ')
+        .map(|ph| *self.ph_map.get_by_left(ph).unwrap())
+        .collect();
+    }
+    let lower = word.to_lowercase();
+    if acronym::is_spelled(word, self.is_known(&lower), shouted, &self.ngram) {
+      return self.spell(&lower);
+    }
+    if let Some(stem) = acronym::singular(word) {
+      let stem_lower = stem.to_lowercase();
+      if acronym::is_spelled(stem, self.is_known(&stem_lower), shouted, &self.ngram) {
+        let phonemes = self.spell(&stem_lower);
+        return self.add_s(phonemes);
+      }
+    }
+    if let Some(phonemes) = self.look_up(&lower, tag) {
+      return phonemes;
+    }
+    if let Some(stem) = word.strip_suffix("'s").filter(|stem| !stem.is_empty()) {
+      let phonemes = self.read_word(stem, tag, shouted);
+      return self.add_s(phonemes);
+    }
+    if let Some(parts) = acronym::split_camel_case(word) {
+      return parts
+        .into_iter()
+        .flat_map(|part| self.read_word(part, tag, false))
+        .collect();
+    }
+    self.predict(lower)
+  }
+
+  fn is_known(&self, lower: &str) -> bool {
+    self.normal.contains_key(lower) || self.homo.contains_key(lower)
+  }
+
+  /// Whether `word` is an ordinary word that is written in capitals, as in "JOIN US NOW".
+  fn is_shouted(&self, word: &str) -> bool {
+    acronym::is_capitals(word)
+      && self.is_known(&word.to_lowercase())
+      && !acronym::is_spelled(word, true, false, &self.ngram)
+  }
+
+  /// The names of the letters.
+  fn spell(&self, lower: &str) -> Vec<usize> {
+    lower
+      .chars()
+      .filter_map(|c| self.look_up(c.encode_utf8(&mut [0; 4]), "NN"))
+      .flatten()
+      .collect()
+  }
+
+  /// Adds the ending of a plural or a possessive.
+  fn add_s(&self, mut phonemes: Vec<usize>) -> Vec<usize> {
+    let last = phonemes
+      .last()
+      .map_or("", |i| self.ph_map.get_by_right(i).unwrap());
+    let ending: &[&str] = match last {
+      "s" | "z" | "sh" | "zh" | "ch" | "jh" => &["ax", "z"],
+      "f" | "k" | "p" | "t" | "th" => &["s"],
+      _ => &["z"],
+    };
+    phonemes.extend(ending.iter().map(|ph| self.ph_map.get_by_left(ph).unwrap()));
+    phonemes
+  }
+
+  fn look_up(&self, lower: &str, tag: &str) -> Option<Vec<usize>> {
+    let homograph = self.homo.get(lower).and_then(|readings| {
+      let mut readings = readings.iter();
+      readings.find(|(pos, _)| match_pos(tag, pos))
+    });
+    homograph
+      .map(|(_, ph)| ph)
+      .or_else(|| self.normal.get(lower))
+      .cloned()
+  }
+
+  /// Asks the g2p model, for a word that isn't in the dictionary.
+  fn predict(&mut self, lower: String) -> Vec<usize> {
+    if let Some(phonemes) = self.cache.as_mut().and_then(|cache| cache.get(&lower)) {
+      return phonemes.clone();
+    }
+    let phonemes = self.g2p.inference(self.char2idx(&lower));
+    if let Some(cache) = &mut self.cache {
+      cache.put(lower, phonemes.clone());
+    }
+    phonemes
   }
 
   pub fn phonemize(&mut self, text: &str) -> Vec<Vec<&'static str>> {

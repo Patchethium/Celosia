@@ -37,6 +37,11 @@ fn test_am_pm_are_separated() {
 }
 
 #[test]
+fn test_accents_are_removed() {
+  check("A naïve café in São Paulo", "A naive cafe in Sao Paulo");
+}
+
+#[test]
 fn test_no_digit_is_left() {
   // `zyphra_textnorm` can't parse these and keeps the digits
   for text in ["5\u{b2}6", "5\u{b2}6+\u{b2}\u{a3}=/"] {
