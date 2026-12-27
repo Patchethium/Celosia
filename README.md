@@ -15,7 +15,7 @@
 | Language | Phonemes | Status |
 | --- | --- | --- |
 | English | ARPAbet with stress (`amepd`) | Works, with rough edges in acronyms and non-ASCII letters |
-| Japanese | romaji with pitch accent | Planned |
+| Japanese | romaji with pitch accent | Works, with the `ja` feature |
 | Mandarin Chinese | pinyin with tones | Planned |
 | French, German | `prosodylab` | G2P[^2] training only, no phonemizer yet |
 
@@ -43,6 +43,23 @@ fn main() {
 
 There is one list of phonemes per word, and an empty one per punctuation mark. The dictionary and the models are embedded in the crate (about 15 MB), so nothing is downloaded at runtime.
 
+Japanese needs the `ja` feature, which downloads its dictionary (17 MB) at build time and embeds it.
+English words in the text are read in katakana by [e2k](https://github.com/Patchethium/e2k). It needs
+Rust 1.90:
+
+```rust
+use celosia::ja::Phonemizer;
+
+fn main() -> anyhow::Result<()> {
+  let mut phonemizer = Phonemizer::new()?;
+  for symbol in phonemizer.phonemize("今日は雨。")? {
+    print!("{}:{} ", symbol.phoneme, symbol.label);
+  }
+  // sil:<none> ky:accent1 o:accent1 o:accent0 w:accent0 a:accent0 <wb>:<none> a:accent1 m:accent0 e:accent0 sil:<none>
+  Ok(())
+}
+```
+
 There is also a small [GUI demo](examples/demo-en): `cargo run -p demo-en --release`.
 
 ## Overview
@@ -56,9 +73,9 @@ This section briefly introduces the phonemization pipeline for each language.
 3. For words that have multiple spellings, use the POS tag provided by `amepd` and an `Averaged Perceptron Tagger` to disambiguate them.
 4. For OOV (out-of-vocabulary) words, predict the spelling with a g2p[^2] model.
 
-#### Japanese (planned)
+#### Japanese
 
-1. Retrieve the full context label from the text with Open JTalk.
+1. Retrieve the full context label from the text with `haqumei`, a Rust port of Open JTalk.
 2. Parse the context label, retrieve accent phrases and their mora boundary information.
 
 #### Mandarin Chinese (planned)

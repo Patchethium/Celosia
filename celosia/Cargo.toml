@@ -29,9 +29,24 @@ zyphra-textnorm = { version = "=0.4.3", default-features = false, features = [
   "prepass",
   "lang-en",
 ] }
+# pinned for the same reason. Its dictionary is downloaded when it is built
+haqumei = { version = "=0.12.5", optional = true, default-features = false, features = [
+  "embed-dictionary",
+  "download-dictionary",
+] }
+# reads English words in Japanese text. Not on crates.io: the `e2k` there is someone else's port
+e2k = { git = "https://github.com/Patchethium/e2k", tag = "v0.8.2", optional = true }
+
+[features]
+# Japanese, adds about 25 MB for the dictionary and the e2k models
+ja = ["dep:haqumei", "dep:e2k"]
 
 [dev-dependencies]
 criterion = { version = "0.5.0", features = ["html_reports"] }
+
+[[test]]
+name = "test_ja"
+required-features = ["ja"]
 
 [[bench]]
 name = "bench"

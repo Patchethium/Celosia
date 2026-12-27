@@ -1,2 +1,3 @@
 files.ignore-files = true
 files.extend-exclude = ["*.json"]
+default.extend-words.jsut = "jsut" # a Japanese speech corpus

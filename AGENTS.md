@@ -23,10 +23,11 @@ on. So language logic belongs in the Rust core, and the wrapper only converts ty
 | Part | State |
 |---|---|
 | English | Works end to end, with the [bugs below](#known-bugs) |
-| Japanese, Mandarin | Not started |
+| Japanese | Works, behind the `ja` feature, English words included. In dahlia's format |
+| Mandarin | Not started |
 | French, German | Only training configs in `train/`; no Rust frontend. dahlia doesn't use them |
 | Python wrapper | Not started |
-| Output in dahlia's format | Not started; see [what dahlia expects](#what-dahlia-expects) |
+| English in dahlia's format | Not started; see [what dahlia expects](#what-dahlia-expects) |
 
 When a row changes, update the status table in `README.md` too.
 
@@ -39,7 +40,8 @@ cargo test -p celosia                               # integration tests and doct
 cargo test -p celosia --test test_en_words          # one test file
 cargo test -p celosia --test test_en_words test_an  # one test
 cargo test -p celosia --doc                         # doctests only
-cargo clippy --all-targets
+cargo test -p celosia --features ja --test test_ja   # Japanese; not in the tests above
+cargo clippy --all-targets --features celosia/ja
 cargo fmt --all                                     # 2-space indent, from rustfmt.toml
 typos                                               # spell check, configured in typos.toml
 cargo bench -p celosia -- phonemize_oov             # criterion; the argument filters by name
@@ -62,7 +64,7 @@ amepd `cmudict` ─────────────────────�
 NLTK perceptron tagger (.pickle) ─────────────────┘
 ```
 
-- `celosia/`: the library. `en/` is the English frontend; `g2p/` is a language-independent
+- `celosia/`: the library. `en/` is the English frontend and `ja/` the Japanese one; `g2p/` is a language-independent
   transformer, inference only, written on `ndarray`.
 - `pack/`: a maintainer's command that builds the asset. It depends on `celosia` for the types it
   serializes.
@@ -106,6 +108,45 @@ and `num2words2-core` is LGPL.
   without numbers, abbreviations or `--` kept exactly the same phonemes.
 - For other languages, seen while trying it: German gives "ein und zwanzig" for 21 in three words,
   and Chinese reads a mobile number as one large number.
+
+### Japanese pipeline
+
+`ja::Phonemizer` (`celosia/src/ja/phonemizer.rs`) is behind the `ja` Cargo feature, off by default.
+[`haqumei`](https://crates.io/crates/haqumei) (Apache-2.0), a pure Rust Open JTalk with
+pyopenjtalk-plus's dictionary, does the reading and the accents and returns full-context labels.
+`from_fullcontext` turns them into symbols.
+
+- It is a port of dahlia's `japanese_from_fullcontext`, and returns dahlia's format directly: a flat
+  list of `Symbol`s (`celosia/src/symbol.rs`) with `sil` and `<wb>`. On the 9,600 sentences of JSUT
+  basic5000 and ROHAN4600, both gave exactly the same output from the same labels. Change them
+  together.
+- `haqumei` is pinned exactly, for the same reason as `zyphra-textnorm`.
+- Its build script downloads the 17 MB dictionary to the user's cache directory (network needed for the
+  first build), and embeds it in the binary. `Phonemizer::new` unpacks it to 108 MB in the same
+  place on first use; `Phonemizer::from_dictionary` reads an unpacked one and writes nothing.
+- `haqumei`'s `inference` feature, which reads English words in Japanese text, is off because it brings
+  in ONNX Runtime. `e2k` does that instead, see below.
+- The `ja` feature needs a newer Rust than `rust-version` says: 1.90, for `haqumei`'s dependencies.
+
+#### English words in Japanese text
+
+`EnglishReader` (`celosia/src/ja/english.rs`) reads the words that Open JTalk's dictionary doesn't
+have, with [`e2k`](https://github.com/Patchethium/e2k)'s turbo model: "Rust" is ラスト. pyopenjtalk
+and dahlia spell them out (アールユーエスティー), so here the two differ on purpose.
+
+- It runs as `haqumei`'s morpheme filter, before the accent phrases are made, so that particles join
+  the word as usual. It is only set for texts with two Latin letters in a row: the filter makes
+  haqumei take another path. Texts without them are unaffected (checked on the 9,600 sentences above).
+- In order: the dictionary's own words are left alone ("Apple", "HTML"), then `EXCEPTIONS`, then each
+  part of a CamelCase word is either read by the model or spelled out. Capitals of up to three letters
+  are always spelled out, and `e2k`'s n-gram model decides for the rest. It takes some words for
+  acronyms ("github"); add those, and words that the model gets wrong, to `EXCEPTIONS`.
+- The accent comes from `e2k`'s predictor, moved off `ー`, `ン` and `ッ`, where it can't be.
+- `e2k` was chosen in December 2026 over VOICEVOX's kanalizer (whose weights haqumei also has, as
+  ONNX): 68.0% against 58.8% exact on 17,621 UniDic loanwords, and 40.6% against 32.0% on the 5,696
+  that neither was trained on.
+- It is a git dependency, pinned to a tag. The `e2k` on crates.io is someone else's old port.
+- It loads on the first text with an English word, which takes 0.3 s, almost all for the n-gram model.
 
 ### Ids and their offsets
 
@@ -220,8 +261,23 @@ Celosia's own ids.
 The original plan was `openjtalk-rs` for Japanese, and `jieba-rs`, CC-CEDICT and a CRF for Mandarin.
 dahlia's experience since then:
 
-- **Japanese**: dahlia derives everything from Open JTalk's full-context labels
-  (`japanese_from_fullcontext`, `mora_is_high`), so any binding that produces those labels works.
+- **Japanese** is done, see [Japanese pipeline](#japanese-pipeline). `haqumei` was compared with
+  dahlia's pyopenjtalk-plus 0.4.1.post10 in December 2026:
+
+  | | pyopenjtalk-plus | haqumei |
+  |---|---|---|
+  | JSUT basic5000, phoneme error rate against `jsut-label` | 1.10% | 1.12% |
+  | Same, phonemes with the wrong pitch (where both have the right phonemes) | 9.5% | 9.8% |
+  | ROHAN4600, phoneme error rate against its readings | 0.64% | 0.61% |
+
+  - On JSUT, 88% of sentences come out identical, and 98% have the same phonemes. Most of the rest
+    move the accent nucleus in verbs ending in ない or させる.
+  - Keep its default accent options: turning off `retreat_acc_nuc`, `modify_acc_after_chaining` or
+    `split_prefix_accent_phrase` moved it further from both.
+  - So a model trained on pyopenjtalk-plus's labels gets slightly different input. Label new training
+    data with Celosia instead.
+  - Both give `fy` for フュ, which isn't in dahlia's inventory, so dahlia's own parser raises an error
+    ("フュージョン"). Celosia keeps returning `fy`; adding it to dahlia is planned there.
 - **Mandarin polyphones**: dahlia plans to replace g2pW, which gives Taiwanese readings and needs a
   607 MB download, with a fine-tuned g2pS plus CC-CEDICT for the characters it doesn't cover.
   Check dahlia's status before building the CRF.
