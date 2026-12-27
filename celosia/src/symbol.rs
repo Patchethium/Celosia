@@ -26,6 +26,24 @@ impl fmt::Display for Label {
   }
 }
 
+/// Which symbols to add around the phonemes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+  /// Separate words (accent phrases in Japanese) that no pause separates with a `<wb>`.
+  pub word_boundaries: bool,
+  /// Start with a `sil`. There is always one at the end.
+  pub leading_sil: bool,
+}
+
+impl Default for Options {
+  fn default() -> Self {
+    Self {
+      word_boundaries: true,
+      leading_sil: true,
+    }
+  }
+}
+
 /// The language that a symbol belongs to. The languages share some names, such as `k`, for different
 /// phonemes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,6 +51,17 @@ pub enum Language {
   English,
   Japanese,
   Mandarin,
+}
+
+impl Language {
+  /// The ISO 639-1 code: `en`, `ja` or `zh`.
+  pub fn code(&self) -> &'static str {
+    match self {
+      Language::English => "en",
+      Language::Japanese => "ja",
+      Language::Mandarin => "zh",
+    }
+  }
 }
 
 /// A phoneme, pause or word boundary with its label.
@@ -45,7 +74,6 @@ pub struct Symbol {
   pub language: Language,
 }
 
-#[cfg(any(feature = "ja", feature = "zh"))]
 impl Symbol {
   pub(crate) const fn sil(language: Language) -> Symbol {
     Symbol {

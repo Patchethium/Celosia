@@ -1,29 +1,22 @@
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use haqumei::{Haqumei, HaqumeiOptions, Label as FullContextLabel};
 
 use super::constant::JA_PHONEME;
 use super::english::{has_latin_word, EnglishReader};
-use crate::symbol::{Label, Language, Symbol};
+use crate::symbol::{Label, Language, Options, Symbol};
 
-/// Which symbols to add around the phonemes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Options {
-  /// Separate accent phrases that no pause separates with a `<wb>`.
-  pub word_boundaries: bool,
-  /// Start with a `sil`. There is always one at the end.
-  pub leading_sil: bool,
-}
+/// Shared by all phonemizers. Loaded for the first text with an English word, because it takes 0.3 s.
+static ENGLISH: Mutex<Option<Arc<EnglishReader>>> = Mutex::new(None);
 
-impl Default for Options {
-  fn default() -> Self {
-    Self {
-      word_boundaries: true,
-      leading_sil: true,
-    }
+fn english_reader() -> Result<Arc<EnglishReader>> {
+  let mut english = ENGLISH.lock().unwrap_or_else(|e| e.into_inner());
+  if let Some(english) = &*english {
+    return Ok(Arc::clone(english));
   }
+  Ok(Arc::clone(english.insert(Arc::new(EnglishReader::new()?))))
 }
 
 /// The all-in-one phonemizer for Japanese.
@@ -35,8 +28,6 @@ impl Default for Options {
 /// Note: loading takes a while, so keep the instance alive and reuse it.
 pub struct Phonemizer {
   haqumei: Haqumei,
-  /// Loaded for the first text with an English word, because it takes 0.3 s.
-  english: Option<Arc<EnglishReader>>,
   pub options: Options,
 }
 
@@ -56,7 +47,6 @@ impl Phonemizer {
   fn from_haqumei(haqumei: Haqumei) -> Self {
     Self {
       haqumei,
-      english: None,
       options: Options::default(),
     }
   }
@@ -73,10 +63,7 @@ impl Phonemizer {
   pub fn phonemize(&mut self, text: &str) -> Result<Vec<Symbol>> {
     // a filter makes haqumei take a slower path, so only set it where it does something
     if has_latin_word(text) {
-      let english = match &self.english {
-        Some(english) => Arc::clone(english),
-        None => Arc::clone(self.english.insert(Arc::new(EnglishReader::new()?))),
-      };
+      let english = english_reader()?;
       self
         .haqumei
         .set_morph_filter(move |_, _, morphs| english.read_unknown_words(morphs));

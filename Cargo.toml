@@ -1,5 +1,5 @@
 [workspace]
-members = ["celosia", "pack", "examples/*"]
+members = ["celosia", "celosia-py", "pack", "examples/*"]
 default-members = ["celosia", "pack"]
 resolver = "2"
 
@@ -8,3 +8,10 @@ strip = true
 opt-level = "z"
 panic = "abort"
 codegen-units = 1
+
+# For the Python wrapper: a panic has to become an exception instead of killing the interpreter, and
+# speed matters more than size
+[profile.python]
+inherits = "release"
+opt-level = 3
+panic = "unwind"

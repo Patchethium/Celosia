@@ -15,11 +15,8 @@ ordered-float = "4.1.1"
 regex = "1.10"
 bimap = "0.6.3"
 lru = "0.12.3"
-ndarray = { "version" = "0.16.1", "features" = [
-  "rayon",
-  "matrixmultiply-threading",
-  "serde",
-] }
+# without its threads: they don't make one text faster, and slow down phonemizing several at once
+ndarray = { version = "0.16.1", features = ["serde"] }
 itertools = "0.13.0"
 bitcode = { version = "0.6.3", features = ["serde"] }
 zstd = "0.13.2"

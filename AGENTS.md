@@ -26,7 +26,7 @@ on. So language logic belongs in the Rust core, and the wrapper only converts ty
 | Japanese | Works, behind the `ja` feature, English words included. In dahlia's format |
 | Mandarin | Works, behind the `zh` feature, English words included. In dahlia's format, but English in Celosia's |
 | French, German | Only training configs in `train/`; no Rust frontend. dahlia doesn't use them |
-| Python wrapper | Not started |
+| Python wrapper | Works, in `celosia-py/`. dahlia doesn't use it yet |
 
 When a row changes, update the status table in `README.md` too.
 
@@ -44,6 +44,7 @@ cargo test -p celosia --features zh --lib --test test_zh  # Mandarin; same
 cargo clippy --all-targets --features celosia/ja,celosia/zh
 cargo fmt --all                                     # 2-space indent, from rustfmt.toml
 typos                                               # spell check, configured in typos.toml
+cd celosia-py && maturin develop && pytest           # Python wrapper, in a virtual environment
 cargo bench -p celosia -- phonemize_oov             # criterion; the argument filters by name
 cargo run -p demo-en --release                      # egui demo; not a default member
 ```
@@ -66,6 +67,7 @@ NLTK perceptron tagger (.pickle) ───────────────�
 
 - `celosia/`: the library. `en/`, `ja/` and `zh/` are the frontends; `g2p/` is a language-independent
   transformer, inference only, written on `ndarray`.
+- `celosia-py/`: the [Python wrapper](#python-wrapper). Not a default member, as it needs Python.
 - `pack/`: a maintainer's command that builds the asset. It depends on `celosia` for the types it
   serializes.
 - `train/`: PyTorch training of the g2p model.
@@ -88,7 +90,11 @@ NLTK perceptron tagger (.pickle) ───────────────�
 
 The output has one inner `Vec` per token after normalization, with an **empty `Vec` for
 punctuation**. The punctuation character itself is lost, so a caller can't tell `,` from `?`.
-`phonemize` returns symbols, `phonemize_indices` ids. `phonemize` needs `&mut self`, because of
+`phonemize` returns symbols, `phonemize_indices` ids.
+
+`phonemize_symbols` gives what the other languages do: a flat list of `Symbol`s, with a `sil` for each pause
+and `<wb>`s. The stress stays in the phoneme (`ey1`). Pauses are `, . ? !`, and `; :`, dashes and ellipses,
+which it turns into commas after the normalization. The Python wrapper uses this one. `phonemize` needs `&mut self`, because of
 the cache.
 
 ### Text normalization
@@ -213,6 +219,27 @@ works offline, and returns dahlia's format as the Japanese one does.
 - For words with several readings in CC-CEDICT, `PREFERRED` in `pack/src/zh.rs` picks one by hand.
 - Loading takes 0.3 s, and a sentence about 3 ms, in a release build with `opt-level = 3`.
 
+### Python wrapper
+
+`celosia-py/` is a PyO3 crate built with maturin, with one abi3 wheel for Python 3.10 and newer. It has all three
+languages: `Phonemizer(language).phonemize(text)`, and `phonemize_batch(texts, threads=...)` for a corpus.
+It only converts types. On 14,590 sentences it gave exactly what Rust gives.
+
+- **It has its own profile**, `python` in the root `Cargo.toml` (`pyproject.toml` selects it): `opt-level = 3`,
+  and `panic = "unwind"`, because `release` would kill the interpreter on a panic. A panic becomes a
+  `RuntimeError`, and the frontend that panicked is dropped.
+- **Threads**: each has its own frontend, as `phonemize` takes `&mut self`. English and Mandarin ones are clones
+  that share their models (`Arc`), so that 16 threads take 0.3 GB instead of 1.5 GB. The GIL is released.
+- Sentences per second on 8 cores (Ryzen 5800H), with 1 and 8 threads: English 240 and 990, Mandarin 280 and
+  1,660, Japanese 7,500 and 38,000. More threads than cores are slower.
+- `ndarray`'s own threads are off: they didn't speed up one text, and cost Mandarin almost half its speed with 8
+  threads.
+- English keeps the g2p results of 65,536 words per thread instead of 128, as a corpus repeats them.
+- Equal symbols are the same Python object, so a corpus takes little memory.
+- Sentence marks (`?`, `!`, `.` before the last `sil`) are left to dahlia, which gets them from the text.
+- The wheel (53 MB) doesn't include `third_party/`. Add it before publishing the wheel anywhere, since
+  CC-CEDICT has to be credited.
+
 ### Ids and their offsets
 
 The order of `EN_PHONEME` and `EN_ALPHABET` (`celosia/src/en/constant.rs`) is part of the asset
@@ -323,7 +350,6 @@ around (decided in December 2026), so don't convert to its current format here:
 - **`ax` and `axr` don't exist in dahlia's inventory**, which has CMUdict's 15 vowels. Celosia keeps them,
   because they are finer than CMUdict.
 - Celosia is lower case, with the stress inside the symbol.
-- Celosia drops which punctuation mark it saw, which `sil` and the sentence marks depend on.
 - dahlia's existing checkpoints were trained on g2p-en's or MFA's pronunciations. A different
   dictionary changes a model's input, so compare the two on real text before switching.
 
@@ -356,18 +382,8 @@ How they compare with dahlia's own frontends:
 
 ## Constraints on new work
 
-- **The Python wrapper should be a separate workspace crate**, so that the desktop app doesn't pull
-  in Python. PyO3 with maturin is the obvious choice; neither is set up yet.
-- **`panic = "abort"` in the release profile would kill the Python process** on any panic,
-  where PyO3 would otherwise raise an exception. Cargo ignores profiles
-  in member crates, so the wrapper needs a custom profile in the root `Cargo.toml` or the setting
-  has to go. In either case, bad input should come back as a `Result`: `Phonemizer::new` and
-  the model code `unwrap` today.
-- **The release profile optimizes for size** (`opt-level = "z"`), which suits the app but not
-  labelling a corpus. Measure before choosing one for the wrapper.
-- **Corpus labelling wants batches**: release the GIL and use one `Phonemizer` per thread, since
-  `phonemize` takes `&mut self`. `ndarray`'s `rayon` and `matrixmultiply-threading` features are
-  on, so watch for oversubscription with several worker processes.
+- Bad input should come back as a `Result`. The English frontend and the model code still `unwrap`, though
+  random text hasn't made any of them panic.
 - **The app must work offline**: no downloads on first use. Embedded assets add to the binary's
   size, so a new language's assets should be optional (a Cargo feature, or bytes passed to
   `Phonemizer::new`, which already accepts them).

@@ -15,4 +15,5 @@ pub(crate) mod phonemizer;
 
 // re-exports
 pub use constant::JA_PHONEME;
-pub use phonemizer::{Options, Phonemizer};
+pub use crate::symbol::Options;
+pub use phonemizer::Phonemizer;

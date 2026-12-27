@@ -1,0 +1,19 @@
+[package]
+name = "celosia-py"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+authors = ["Patchethium"]
+publish = false
+
+[lib]
+name = "_celosia"
+crate-type = ["cdylib"]
+# there is nothing to test without Python, see `tests/`
+test = false
+doctest = false
+
+[dependencies]
+anyhow = "1.0.75"
+celosia = { path = "../celosia", features = ["ja", "zh"] }
+pyo3 = { version = "0.30", features = ["abi3-py310", "anyhow"] }

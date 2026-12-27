@@ -6,7 +6,7 @@
 
 </div>
 
-`Celosia` (/siːˈloʊʃiə/ see-LOH-shee-ə) is a Rust crate that turns a sentence of natural language into its phoneme transcript automatically, with language-specific data (stress, accent and tones). It is meant as the text frontend of a text-to-speech system, both for local inference in desktop apps and, through a Python wrapper, for preparing training data.
+`Celosia` (/siːˈloʊʃiə/ see-LOH-shee-ə) is a Rust crate that turns a sentence of natural language into its phoneme transcript automatically, with language-specific data (stress, accent and tones). It is meant as the text frontend of a text-to-speech system, both for local inference in desktop apps and, through [Python bindings](celosia-py), for preparing training data.
 
 **🚧 WIP, DO NOT USE 🚧**
 
@@ -19,7 +19,7 @@
 | Mandarin Chinese | pinyin with tones | Works, with the `zh` feature. English words in the text get English phonemes |
 | French, German | `prosodylab` | G2P[^2] training only, no phonemizer yet |
 
-The Python wrapper is planned too.
+The [Python bindings](celosia-py) cover all three languages that work.
 
 ## Usage
 
@@ -41,7 +41,7 @@ fn main() {
 }
 ```
 
-There is one list of phonemes per word, and an empty one per punctuation mark. The dictionary and the models are embedded in the crate (about 15 MB), so nothing is downloaded at runtime.
+There is one list of phonemes per word, and an empty one per punctuation mark. `phonemize_symbols` returns a flat list with pauses and word boundaries instead, like the languages below. The dictionary and the models are embedded in the crate (about 15 MB), so nothing is downloaded at runtime.
 
 Japanese needs the `ja` feature, which downloads its dictionary (17 MB) at build time and embeds it.
 English words in the text are read in katakana by [e2k](https://github.com/Patchethium/e2k). It needs
@@ -65,6 +65,14 @@ includes a table derived from CC-CEDICT, which is licensed under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), so an app that ships it has to credit
 CC-CEDICT, see [third_party/cedict.txt](third_party/cedict.txt). English words in the text are read by
 the English phonemizer, and `symbol.language` tells the two apart.
+
+From Python, see [celosia-py](celosia-py):
+
+```python
+from celosia import Phonemizer
+
+Phonemizer("en").phonemize("Hello, world!")
+```
 
 There is also a small [GUI demo](examples/demo-en): `cargo run -p demo-en --release`.
 

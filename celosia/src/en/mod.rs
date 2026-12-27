@@ -11,6 +11,8 @@
 //! let phonemes = phonemizer.phonemize(text);
 //! println!("{:?}", phonemes);
 //! ```
+//! For a flat list with pauses and word boundaries, as the other languages have, use
+//! [`Phonemizer::phonemize_symbols`].
 //! ### Numbers
 //! Numbers, money, dates, times and common abbreviations are spelled out as words before the
 //! dictionary lookup, see [`Normalizer`].
@@ -27,6 +29,7 @@ pub mod tagger;
 pub mod tokenizer;
 
 // re-exports
+pub use crate::symbol::Options;
 pub use constant::{EN_ALPHABET, EN_PHONEME, PHONEMIZER_DATA};
 pub use normalizer::Normalizer;
 pub use phonemizer::parse_data;

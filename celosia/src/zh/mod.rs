@@ -23,5 +23,6 @@ pub(crate) mod sandhi;
 // re-exports
 pub use constant::{ZH_FINAL, ZH_INITIAL};
 pub use normalizer::Normalizer;
-pub use phonemizer::{Options, Phonemizer};
+pub use crate::symbol::Options;
+pub use phonemizer::Phonemizer;
 pub use polyphone::{PolyphoneData, Tensor, TensorData};

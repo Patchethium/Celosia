@@ -8,3 +8,7 @@ __pycache__
 
 /perf.data*
 /*.svg
+
+*.so
+.pytest_cache
+.venv

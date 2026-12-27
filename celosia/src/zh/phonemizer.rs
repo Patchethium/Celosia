@@ -1,4 +1,5 @@
 use std::io::Read;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::Result;
 use jieba_rs::Jieba;
@@ -11,7 +12,7 @@ use super::pinyin::Syllable;
 use super::polyphone::{PolyphoneModel, MAX_LEN};
 use super::sandhi::{apply_tone_sandhi, Word};
 use crate::en;
-use crate::symbol::{Label, Language, Symbol, SIL};
+use crate::symbol::{Label, Language, Options, Symbol, SIL};
 
 static LEXICON: &[u8] = include_bytes!("data/cedict.tsv.zst");
 static MODEL: &[u8] = include_bytes!("data/g2ps.pack.zst");
@@ -22,37 +23,24 @@ enum Part {
   English(String),
 }
 
-/// Which symbols to add around the phonemes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Options {
-  /// Separate words that no pause separates with a `<wb>`.
-  pub word_boundaries: bool,
-  /// Start with a `sil`. There is always one at the end.
-  pub leading_sil: bool,
-}
-
-impl Default for Options {
-  fn default() -> Self {
-    Self {
-      word_boundaries: true,
-      leading_sil: true,
-    }
-  }
-}
-
 /// The all-in-one phonemizer for Mandarin.
 ///
 /// `jieba-rs` splits the text into words, CC-CEDICT reads them, and g2pS decides between the
 /// readings of polyphones. English words and letters are read by [`en::Phonemizer`].
 ///
 /// Note: loading takes a while, so keep the instance alive and reuse it.
+///
+/// A clone shares the dictionaries and the models, so it is cheap to give one to each thread.
+#[derive(Clone)]
 pub struct Phonemizer {
-  normalizer: Normalizer,
-  jieba: Jieba,
-  lexicon: Lexicon,
-  polyphones: PolyphoneModel,
+  normalizer: Arc<Normalizer>,
+  jieba: Arc<Jieba>,
+  lexicon: Arc<Lexicon>,
+  polyphones: Arc<PolyphoneModel>,
   /// Loaded on the first text with English in it.
   english: Option<Box<en::Phonemizer>>,
+  /// What `english` is a clone of, shared by all clones of this.
+  shared_english: Arc<OnceLock<en::Phonemizer>>,
   pub options: Options,
 }
 
@@ -61,11 +49,12 @@ impl Phonemizer {
     let mut model = Vec::new();
     zstd::Decoder::new(MODEL)?.read_to_end(&mut model)?;
     Ok(Self {
-      normalizer: Normalizer::default(),
-      jieba: Jieba::new(),
-      lexicon: Lexicon::new(LEXICON)?,
-      polyphones: PolyphoneModel::new(bitcode::deserialize(&model)?)?,
+      normalizer: Arc::default(),
+      jieba: Arc::new(Jieba::new()),
+      lexicon: Arc::new(Lexicon::new(LEXICON)?),
+      polyphones: Arc::new(PolyphoneModel::new(bitcode::deserialize(&model)?)?),
       english: None,
+      shared_english: Arc::default(),
       options: Options::default(),
     })
   }
@@ -191,7 +180,10 @@ impl Phonemizer {
   }
 
   fn read_english(&mut self, text: &str) -> Vec<Vec<Symbol>> {
-    let english = self.english.get_or_insert_with(Default::default);
+    let shared = &self.shared_english;
+    let english = self
+      .english
+      .get_or_insert_with(|| Box::new(shared.get_or_init(Default::default).clone()));
     let words = english.phonemize(text).into_iter();
     words
       .filter(|word| !word.is_empty())

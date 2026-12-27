@@ -2,11 +2,13 @@
 use hashbrown::{HashMap, HashSet};
 use std::io::{BufReader, Read};
 use std::num::NonZeroUsize;
+use std::sync::{Arc, LazyLock};
 
 use anyhow::Result;
 use bimap::BiMap;
 use bitcode;
 use lru::LruCache;
+use regex::Regex;
 use zstd;
 
 use super::acronym;
@@ -22,7 +24,12 @@ use crate::en::tagger::match_pos;
 use crate::g2p::constant::SPECIAL_LEN;
 use crate::g2p::model::Transformer;
 use crate::g2p::wrapper::G2P;
+use crate::symbol::{Label, Language, Options, Symbol};
 use crate::utils::to_bimap;
+
+/// Pauses besides commas and the ends of sentences.
+static PAUSE: LazyLock<Regex> =
+  LazyLock::new(|| Regex::new(r"\s*(?:[;:–—…]|--+)\s*|\s+-\s+").unwrap());
 
 pub type NormalDict = HashMap<String, Vec<usize>>;
 pub type HomoDict = HashMap<String, HashMap<String, Vec<usize>>>;
@@ -67,17 +74,22 @@ pub fn parse_data(data: &[u8]) -> Result<PhonemizerData> {
 /// ```
 /// Note: the initialization of the phonemizer is quite heavy (takes one whole second), so it is recommended
 /// to keep the instance alive and reuse it.
+///
+/// A clone shares the dictionary and the models, so it is cheap to give one to each thread.
+#[derive(Clone)]
 pub struct Phonemizer {
-  normalizer: Normalizer,
+  normalizer: Arc<Normalizer>,
   char_map: BiMap<char, usize>,
   ph_map: BiMap<&'static str, usize>,
-  normal: NormalDict,
-  homo: HomoDict,
-  tagger: PerceptronTagger,
-  g2p: G2P,
-  ngram: NGram,
+  normal: Arc<NormalDict>,
+  homo: Arc<HomoDict>,
+  tagger: Arc<PerceptronTagger>,
+  g2p: Arc<G2P>,
+  ngram: Arc<NGram>,
   punc_map: HashSet<char>,
   cache: Option<LruCache<String, Vec<usize>>>,
+  /// Only for [`Phonemizer::phonemize_symbols`].
+  pub options: Options,
 }
 
 impl Default for Phonemizer {
@@ -99,16 +111,17 @@ impl Phonemizer {
       x => Some(LruCache::new(NonZeroUsize::new(x).unwrap())),
     };
     Self {
-      normalizer: Normalizer::default(),
+      normalizer: Arc::default(),
       char_map,
       ph_map,
-      normal,
-      homo,
-      tagger,
-      g2p,
-      ngram: NGram::load(NGRAM_DATA).unwrap(),
+      normal: Arc::new(normal),
+      homo: Arc::new(homo),
+      tagger: Arc::new(tagger),
+      g2p: Arc::new(g2p),
+      ngram: Arc::new(NGram::load(NGRAM_DATA).unwrap()),
       punc_map,
       cache,
+      options: Options::default(),
     }
   }
 
@@ -147,10 +160,59 @@ impl Phonemizer {
   // TODO: `clone()` are everywhere and may drag the performance down
   pub fn phonemize_indices(&mut self, text: &str) -> Vec<Vec<usize>> {
     let text = self.normalizer.normalize(text);
+    self.read_words(&naive_split(&text))
+  }
+
+  /// Phonemizes the text into one flat list with the pauses and word boundaries, in the format of the
+  /// other languages.
+  ///
+  /// The stress is part of the phonemes ([`EN_PHONEME`]), so they have no label. Commas, sentence ends,
+  /// colons, semicolons, dashes and ellipses become one `sil` each.
+  ///
+  /// **Example:**
+  /// ```text
+  /// "Hello, my world!" -> sil hh ax l ow1 sil m ay1 <wb> w er1 l d sil
+  /// ```
+  pub fn phonemize_symbols(&mut self, text: &str) -> Vec<Symbol> {
+    const SIL: Symbol = Symbol::sil(Language::English);
+    let text = self.normalizer.normalize(text);
+    let text = PAUSE.replace_all(&text, ", ");
     let words = naive_split(&text);
+    let phonemes = self.read_words(&words);
+
+    let mut symbols = Vec::new();
+    if self.options.leading_sil {
+      symbols.push(SIL);
+    }
+    let mut after_word = false;
+    for (word, phonemes) in words.iter().zip(phonemes) {
+      if phonemes.is_empty() {
+        if after_word && matches!(*word, "," | "." | "!" | "?") {
+          symbols.push(SIL);
+          after_word = false;
+        }
+        continue;
+      }
+      if after_word && self.options.word_boundaries {
+        symbols.push(Symbol::word_boundary(Language::English));
+      }
+      after_word = true;
+      symbols.extend(self.idx2ph(&phonemes).into_iter().map(|phoneme| Symbol {
+        phoneme,
+        label: Label::None,
+        language: Language::English,
+      }));
+    }
+    if symbols.last() != Some(&SIL) {
+      symbols.push(SIL);
+    }
+    symbols
+  }
+
+  fn read_words(&mut self, words: &Vec<&str>) -> Vec<Vec<usize>> {
     let mut result: Vec<Vec<usize>> = Vec::new();
 
-    let data = self.tagger.tag(&words, false, true);
+    let data = self.tagger.tag(words, false, true);
 
     for (i, (word, tag, _)) in data.iter().enumerate() {
       if word.len() == 1 && self.punc_map.contains(&word.chars().next().unwrap()) {
@@ -164,7 +226,7 @@ impl Phonemizer {
         .any(|w| self.is_shouted(w));
       result.push(self.read_word(word, tag, shouted));
     }
-    self.post_process(&words, &mut result);
+    self.post_process(words, &mut result);
     result
   }
 
