@@ -240,7 +240,9 @@ class G2P(nn.Module):
             cross_mask = self.get_cross_mask(
                 src, local_context, self.pad_idx, self.pad_idx
             )
-            dec = self.decoder(local_emb, enc, None, cross_mask)
+            # same causal mask as in training
+            tgt_mask = self.get_tgt_mask(local_context, self.pad_idx)
+            dec = self.decoder(local_emb, enc, tgt_mask, cross_mask)
             out = self.fc(dec)[:, -1]
             logits[:, t - 1] = out
             context[:, t] = out.argmax(dim=-1)

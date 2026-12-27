@@ -212,7 +212,6 @@ impl DecoderLayer {
     let residual = tgt.view();
     let mut tgt = self.ffn.forward(tgt.view()) + &residual;
     self.ln3.forward_inplace(&mut tgt);
-    tgt += &residual;
     tgt
   }
 }
@@ -276,7 +275,13 @@ pub struct Decoder {
 
 impl Decoder {
   pub fn forward(&self, mut tgt: Array2<f32>, enc_out: ArrayView2<f32>) -> Array2<f32> {
-    let beta1 = self.beta1.forward(tgt.shape()[0], tgt.shape()[0]);
+    let mut beta1 = self.beta1.forward(tgt.shape()[0], tgt.shape()[0]);
+    // causal mask, as in training: a token can't attend to later ones
+    for ((_, q, k), b) in beta1.indexed_iter_mut() {
+      if k > q {
+        *b = f32::NEG_INFINITY;
+      }
+    }
     let beta2 = self.beta2.forward(tgt.shape()[0], enc_out.shape()[0]);
     for layer in &self.layers {
       tgt.assign(&layer.forward(tgt.view(), enc_out, beta1.view(), beta2.view()));
