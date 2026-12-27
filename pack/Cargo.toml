@@ -9,7 +9,9 @@ authors = ["Patchethium"]
 bitcode = { version = "0.6.3", features = ["serde"] }
 serde-pickle = "1.1.1"
 zstd = "0.13.2"
-celosia = { path = "../celosia" }
+celosia = { path = "../celosia", features = ["zh"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 clap = { version = "4.5.20", features = ["derive"] }
 anyhow = "1.0.91"
 bimap = "0.6.3"

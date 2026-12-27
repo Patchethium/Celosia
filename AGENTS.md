@@ -24,7 +24,7 @@ on. So language logic belongs in the Rust core, and the wrapper only converts ty
 |---|---|
 | English | Works end to end, with the [bugs below](#known-bugs) |
 | Japanese | Works, behind the `ja` feature, English words included. In dahlia's format |
-| Mandarin | Not started |
+| Mandarin | Works, behind the `zh` feature. Letters are dropped. In dahlia's format |
 | French, German | Only training configs in `train/`; no Rust frontend. dahlia doesn't use them |
 | Python wrapper | Not started |
 | English in dahlia's format | Not started; see [what dahlia expects](#what-dahlia-expects) |
@@ -41,7 +41,8 @@ cargo test -p celosia --test test_en_words          # one test file
 cargo test -p celosia --test test_en_words test_an  # one test
 cargo test -p celosia --doc                         # doctests only
 cargo test -p celosia --features ja --test test_ja   # Japanese; not in the tests above
-cargo clippy --all-targets --features celosia/ja
+cargo test -p celosia --features zh --lib --test test_zh  # Mandarin; same
+cargo clippy --all-targets --features celosia/ja,celosia/zh
 cargo fmt --all                                     # 2-space indent, from rustfmt.toml
 typos                                               # spell check, configured in typos.toml
 cargo bench -p celosia -- phonemize_oov             # criterion; the argument filters by name
@@ -64,7 +65,7 @@ amepd `cmudict` ─────────────────────�
 NLTK perceptron tagger (.pickle) ─────────────────┘
 ```
 
-- `celosia/`: the library. `en/` is the English frontend and `ja/` the Japanese one; `g2p/` is a language-independent
+- `celosia/`: the library. `en/`, `ja/` and `zh/` are the frontends; `g2p/` is a language-independent
   transformer, inference only, written on `ndarray`.
 - `pack/`: a maintainer's command that builds the asset. It depends on `celosia` for the types it
   serializes.
@@ -106,8 +107,7 @@ and `num2words2-core` is LGPL.
   call, which takes about 0.3 s; an app can hide that by phonemizing something at startup.
 - Checked on 2,184 LJSpeech sentences against the hand-written number code it replaced: the 1,779
   without numbers, abbreviations or `--` kept exactly the same phonemes.
-- For other languages, seen while trying it: German gives "ein und zwanzig" for 21 in three words,
-  and Chinese reads a mobile number as one large number.
+- For other languages, seen while trying it: German gives "ein und zwanzig" for 21 in three words.
 
 ### Japanese pipeline
 
@@ -147,6 +147,36 @@ and dahlia spell them out (アールユーエスティー), so here the two diff
   that neither was trained on.
 - It is a git dependency, pinned to a tag. The `e2k` on crates.io is someone else's old port.
 - It loads on the first text with an English word, which takes 0.3 s, almost all for the n-gram model.
+
+### Mandarin pipeline
+
+`zh::Phonemizer` (`celosia/src/zh/phonemizer.rs`) is behind the `zh` Cargo feature, off by default. It
+works offline, and returns dahlia's format as the Japanese one does.
+
+1. `zh::Normalizer`: `zyphra-textnorm`, plus phone numbers and codes, which it would read as one
+   large number.
+2. `Lexicon::simplify` turns traditional characters into simplified ones.
+3. `jieba-rs` splits the text into words. It is pinned exactly, because the words decide the tone
+   sandhi and the `<wb>`s. On 20,600 sentences it gave the same words as dahlia's Python jieba.
+4. `PolyphoneModel` reads the 623 characters that it knows, and CC-CEDICT the others. The model comes
+   first: where they differed on hand-judged text, it was right more often (54 against 48 of 64).
+   A jieba word that isn't in CC-CEDICT is split into as few of its words as possible.
+5. `apply_tone_sandhi`, on each stretch between pauses.
+
+- **The polyphone model** (`celosia/src/zh/polyphone.rs`) is g2pS-Pro, fine-tuned by dahlia
+  (`../dahlia/runs/g2ps-finetune/`, with its error rates). It is a port of the NumPy runtime there, and gave
+  the same reading at all 11,099 polyphones of 2,600 sentences.
+  - It takes the words around a character as input. The original's lexicon says nothing about its
+    source, so CC-CEDICT is used in its place, which costs next to nothing: 33 errors instead of 31 on
+    372 hard positions, 98.75% instead of 98.87% on CPP.
+  - It needs the punctuation at the end of a sentence, and takes up to 128 characters.
+- **Tone sandhi** is dahlia's `tone_sandhi`, except for 一 before 百, 千, 万 and 亿 (`yi4 bai3`), in
+  一点五, 一月 and 一号, and at the end of words like 统一, and for 哪里 and 小姐. Those follow what
+  AISHELL-3's speakers say. Change the two together.
+- **Letters are dropped**, as in dahlia: "A股" is read as 股. How to read English in Mandarin text
+  isn't decided.
+- For words with several readings in CC-CEDICT, `PREFERRED` in `pack/src/zh.rs` picks one by hand.
+- Loading takes 0.3 s, and a sentence about 3 ms, in a release build with `opt-level = 3`.
 
 ### Ids and their offsets
 
@@ -188,6 +218,10 @@ flag `--out`, which is really `--output`/`-o`):
 ```bash
 cargo run --release -p pack -- --lang en --assets /path/to/assets --output celosia/src/en/data/en.pack.zst
 ```
+
+The Mandarin assets are two files in `celosia/src/zh/data/`, made with `--lang zh` and a directory as the
+output. **CC-CEDICT is CC BY-SA 4.0**, so what is derived from it stays in a file of its own
+(`cedict.tsv.zst`, text with a notice at the top), apart from the model (`g2ps.pack.zst`).
 
 Sources for the inputs are in `pack/README.md`. The `.npz` isn't in the repository. If you add an
 asset, add its licence to `third_party/`.
@@ -258,8 +292,7 @@ Celosia's own ids.
 
 ### Japanese and Mandarin
 
-The original plan was `openjtalk-rs` for Japanese, and `jieba-rs`, CC-CEDICT and a CRF for Mandarin.
-dahlia's experience since then:
+How they compare with dahlia's own frontends:
 
 - **Japanese** is done, see [Japanese pipeline](#japanese-pipeline). `haqumei` was compared with
   dahlia's pyopenjtalk-plus 0.4.1.post10 in December 2026:
@@ -278,12 +311,8 @@ dahlia's experience since then:
     data with Celosia instead.
   - Both give `fy` for フュ, which isn't in dahlia's inventory, so dahlia's own parser raises an error
     ("フュージョン"). Celosia keeps returning `fy`; adding it to dahlia is planned there.
-- **Mandarin polyphones**: dahlia plans to replace g2pW, which gives Taiwanese readings and needs a
-  607 MB download, with a fine-tuned g2pS plus CC-CEDICT for the characters it doesn't cover.
-  Check dahlia's status before building the CRF.
-- **Tone sandhi** is needed as well (`tone_sandhi`): training labels have tones as spoken.
-- **CC-CEDICT is CC BY-SA 4.0**: keep it, or a table derived from it, in a file of its own with a
-  notice, not merged into a pack with other data.
+- **Mandarin** is done too, see [Mandarin pipeline](#mandarin-pipeline). dahlia still uses g2pW (607 MB,
+  Taiwanese readings) and has no text normalization.
 
 ## Constraints on new work
 

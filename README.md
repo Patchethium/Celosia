@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | English | ARPAbet with stress (`amepd`) | Works, with rough edges in acronyms and non-ASCII letters |
 | Japanese | romaji with pitch accent | Works, with the `ja` feature |
-| Mandarin Chinese | pinyin with tones | Planned |
+| Mandarin Chinese | pinyin with tones | Works, with the `zh` feature. Latin letters are left out |
 | French, German | `prosodylab` | G2P[^2] training only, no phonemizer yet |
 
 The Python wrapper is planned too.
@@ -60,6 +60,11 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
+Mandarin needs the `zh` feature, and has the same interface: `celosia::zh::Phonemizer`. Its data
+includes a table derived from CC-CEDICT, which is licensed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), so an app that ships it has to credit
+CC-CEDICT, see [third_party/cedict.txt](third_party/cedict.txt).
+
 There is also a small [GUI demo](examples/demo-en): `cargo run -p demo-en --release`.
 
 ## Overview
@@ -78,12 +83,13 @@ This section briefly introduces the phonemization pipeline for each language.
 1. Retrieve the full context label from the text with `haqumei`, a Rust port of Open JTalk.
 2. Parse the context label, retrieve accent phrases and their mora boundary information.
 
-#### Mandarin Chinese (planned)
+#### Mandarin Chinese
 
-1. Segment text with `jieba-rs` into words.
-2. Look up words in `CC-CEDICT` for pinyin and tones.
-3. For words that have multiple spellings, use a model to disambiguate them.
-4. Apply tone sandhi.
+1. Spell out numbers, dates, money and units with `zyphra-textnorm`.
+2. Segment text with `jieba-rs` into words.
+3. Look up words in `CC-CEDICT` for pinyin and tones.
+4. For characters that have multiple readings, use [g2pS](https://huggingface.co/baicai1145/g2pS), a small transformer, to disambiguate them.
+5. Apply tone sandhi.
 
 #### French & German (planned)
 

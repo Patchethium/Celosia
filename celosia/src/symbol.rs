@@ -12,15 +12,17 @@ pub enum Label {
   None,
   /// Japanese: the pitch of the phoneme's mora, high (`true`) or low.
   Accent(bool),
+  /// Mandarin: the tone of the syllable, on its final. 1 to 4, or 5 for the neutral tone.
+  Tone(u8),
 }
 
 impl fmt::Display for Label {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str(match self {
-      Label::None => "<none>",
-      Label::Accent(false) => "accent0",
-      Label::Accent(true) => "accent1",
-    })
+    match self {
+      Label::None => f.write_str("<none>"),
+      Label::Accent(high) => write!(f, "accent{}", *high as u8),
+      Label::Tone(tone) => write!(f, "tone{tone}"),
+    }
   }
 }
 

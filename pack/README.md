@@ -44,4 +44,16 @@ UnImplemented
 
 ## Chinese
 
-UnImplemented
+Mandarin needs these in one directory:
+
+```text
+cedict_ts.u8 # CC-CEDICT, from https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+model_pro_fp16.bin # g2pS-Pro's weights, fine-tuned in dahlia (runs/g2ps-finetune/model)
+meta.pkl # its vocabulary and labels, from the same place
+```
+
+The output is a directory, which gets `cedict.tsv.zst` and `g2ps.pack.zst`:
+
+```bash
+cargo run --release -p pack -- --lang zh --assets /path/to/your/directory --output celosia/src/zh/data
+```

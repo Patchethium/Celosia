@@ -6,8 +6,8 @@ fn format(symbols: &[Symbol]) -> String {
   symbols
     .iter()
     .map(|s| match s.label {
-      Label::None => s.phoneme.to_string(),
       Label::Accent(high) => format!("{}:{}", s.phoneme, high as u8),
+      _ => s.phoneme.to_string(),
     })
     .collect::<Vec<_>>()
     .join(" ")

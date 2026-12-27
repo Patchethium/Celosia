@@ -1,0 +1,10 @@
+CC-CEDICT
+Community maintained free Chinese-English dictionary, published by MDBG
+https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+
+Licensed under the Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+`celosia/src/zh/data/cedict.tsv.zst` is derived from the release of 2023-07-17, and has the same
+licence. Changes: only the simplified words of up to 8 characters and their pinyin are kept, with the
+readings in another order, and a table from traditional to simplified characters is added.
