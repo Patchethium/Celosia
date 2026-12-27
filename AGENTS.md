@@ -24,10 +24,9 @@ on. So language logic belongs in the Rust core, and the wrapper only converts ty
 |---|---|
 | English | Works end to end, with the [bugs below](#known-bugs) |
 | Japanese | Works, behind the `ja` feature, English words included. In dahlia's format |
-| Mandarin | Works, behind the `zh` feature. Letters are dropped. In dahlia's format |
+| Mandarin | Works, behind the `zh` feature, English words included. In dahlia's format, but English in Celosia's |
 | French, German | Only training configs in `train/`; no Rust frontend. dahlia doesn't use them |
 | Python wrapper | Not started |
-| English in dahlia's format | Not started; see [what dahlia expects](#what-dahlia-expects) |
 
 When a row changes, update the status table in `README.md` too.
 
@@ -79,12 +78,13 @@ NLTK perceptron tagger (.pickle) ───────────────�
 1. `Normalizer` (`celosia/src/en/normalizer.rs`) spells out numbers, money, dates, units and common
    abbreviations, see [Text normalization](#text-normalization).
 2. `naive_split`: a regex tokenizer. It silently drops whatever it doesn't match: non-ASCII
-   letters, `:`, `;`, quotes and brackets `[]`.
+   letters (the normalizer has replaced "é" and the like), `:`, `;`, quotes and brackets `[]`.
 3. `PerceptronTagger` gives Penn Treebank tags.
-4. Each word is looked up in this order: the homograph dictionary (`homo`: word -> POS -> phonemes,
+4. Acronyms are read letter by letter, see [Acronyms](#acronyms).
+5. Each other word is looked up in this order: the homograph dictionary (`homo`: word -> POS -> phonemes,
    with `match_pos` mapping Penn tags to amepd's), the normal dictionary, the LRU cache, the
    g2p model. Only g2p results are cached.
-5. `post_process`: "the" becomes `dh iy1` before a vowel.
+6. `post_process`: "the" becomes `dh iy1` before a vowel.
 
 The output has one inner `Vec` per token after normalization, with an **empty `Vec` for
 punctuation**. The punctuation character itself is lost, so a caller can't tell `,` from `?`.
@@ -108,6 +108,32 @@ and `num2words2-core` is LGPL.
 - Checked on 2,184 LJSpeech sentences against the hand-written number code it replaced: the 1,779
   without numbers, abbreviations or `--` kept exactly the same phonemes.
 - For other languages, seen while trying it: German gives "ein und zwanzig" for 21 in three words.
+
+### Acronyms
+
+`celosia/src/en/acronym.rs` decides, and `Phonemizer::read_word` acts on it. The dictionary has the
+acronyms that are read as words ("NASA") and almost none of the others, so what isn't in it and looks
+like an acronym is spelled out, as one word: any three letters, words without a vowel, and words in
+capitals that the n-gram model finds unlike English.
+
+- `EXCEPTIONS` has whole words with their phonemes, for what neither the rules nor g2p read right
+  ("JSON", "IEEE"). `ALWAYS_SPELLED` and `SPELLED_IN_CAPITALS` are for acronyms that look like words.
+- **The n-gram model** (`celosia/src/en/ngram.rs`, `data/ngram.pack.zst`, 0.4 MB) is `../e2k`'s Kneser-Ney
+  model of order 5, trained on amepd by `pack/src/ngram.rs`. Its threshold keeps 99% of held-out words. It
+  is only asked about unknown words of four letters or more in capitals.
+  - It replaced a rule about runs of consonants in December 2026: it spells out 92% of 40 acronyms
+    listed by hand ("USDA"), where the rule had 75%, and keeps 90% of CMUdict's words that amepd lacks,
+    against 73%. It is worse for acronyms said as words ("GITMO", 67% against 95% of 21): put those in
+    `EXCEPTIONS`.
+  - `e2k` puts an SVM over the scores of orders 1 to 5. Left out here: on 856 words in capitals from UniDic
+    it added 0.005 to the AUC, which is within the error. It helps with two or three letters, where the
+    rules decide here.
+  - Acronyms that look like words may be read as words, also where people spell them ("RAG"). That is
+    intended.
+  - It loads in 5 ms, since the grams are sorted integers. `e2k`'s own takes 0.2 s, for its JSON.
+- "US" and "IT" are spelled out in capitals, unless a neighbor is an ordinary word in capitals ("JOIN US NOW").
+- Unknown words are split at their capitals ("MySQL") and before `'s`, so that the parts can be looked up.
+- Of LJSpeech's 13,100 sentences, 300 changed: nearly all are FBI, PRS, CIA and possessives.
 
 ### Japanese pipeline
 
@@ -154,7 +180,7 @@ and dahlia spell them out (アールユーエスティー), so here the two diff
 works offline, and returns dahlia's format as the Japanese one does.
 
 1. `zh::Normalizer`: `zyphra-textnorm`, plus phone numbers and codes, which it would read as one
-   large number.
+   large number, and numbers after letters ("GPT-4" isn't "GPT minus 4").
 2. `Lexicon::simplify` turns traditional characters into simplified ones.
 3. `jieba-rs` splits the text into words. It is pinned exactly, because the words decide the tone
    sandhi and the `<wb>`s. On 20,600 sentences it gave the same words as dahlia's Python jieba.
@@ -173,8 +199,17 @@ works offline, and returns dahlia's format as the Japanese one does.
 - **Tone sandhi** is dahlia's `tone_sandhi`, except for 一 before 百, 千, 万 and 亿 (`yi4 bai3`), in
   一点五, 一月 and 一号, and at the end of words like 统一, and for 哪里 and 小姐. Those follow what
   AISHELL-3's speakers say. Change the two together.
-- **Letters are dropped**, as in dahlia: "A股" is read as 股. How to read English in Mandarin text
-  isn't decided.
+- **English words and letters** (`celosia/src/zh/english.rs`) go to `en::Phonemizer`, which is loaded on
+  the first text that has some. They come back as Celosia's own symbols (`ey1`, without a label), and
+  `Symbol::language` tells them from Mandarin ones: `k` is in both.
+  - dahlia is to give these symbols the English language embedding. The user chose that by ear in December
+    2026, on dahlia's `marks` model without retraining. The Mandarin embedding on English phonemes, pinyin
+    approximations and mixes of the two embeddings were all worse. dahlia doesn't support it yet.
+  - A `sil` or `<wb>` is English only between two English words, or if the whole text is.
+  - Letters keep their English names: no "达不溜" for W.
+  - Numbers next to English are read in Mandarin: "iPhone 15" ends in 十五, and "MP3" in 三.
+  - Known and left alone: it sounds too native, and `EY` ("A股") starts like `IY` in Mandarin sentences.
+    That is the model's doing, not the phonemes'.
 - For words with several readings in CC-CEDICT, `PREFERRED` in `pack/src/zh.rs` picks one by hand.
 - Loading takes 0.3 s, and a sentence about 3 ms, in a release build with `opt-level = 3`.
 
@@ -219,6 +254,12 @@ flag `--out`, which is really `--output`/`-o`):
 cargo run --release -p pack -- --lang en --assets /path/to/assets --output celosia/src/en/data/en.pack.zst
 ```
 
+The n-gram model for acronyms is made from the dictionary in `en.pack.zst`, so rebuild it after that:
+
+```bash
+cargo run --release -p pack -- --lang en-ngram --output celosia/src/en/data/ngram.pack.zst
+```
+
 The Mandarin assets are two files in `celosia/src/zh/data/`, made with `--lang zh` and a directory as the
 output. **CC-CEDICT is CC BY-SA 4.0**, so what is derived from it stays in a file of its own
 (`cedict.tsv.zst`, text with a notice at the top), apart from the model (`g2ps.pack.zst`).
@@ -248,10 +289,8 @@ The error rates in `train/README.md` were measured before inference had a causal
 All were reproduced in December 2026, and no test covers them. Remove an entry when it is fixed,
 and add a regression test with the fix.
 
-- **Acronyms** without dots are read as words or guessed by g2p ("HTML", "FBI"), as is "Ph.D.".
 - **A middle initial "I." is read as a numeral**: "Robert I. Bouck" becomes "Robert the first."
   (`zyphra-textnorm`).
-- **Accented letters are lost**: "café naïve" becomes three fragments without them.
 - **Characters outside the alphabet map to id 0 (`<pad>`)** in `char2idx`, instead of an error.
 
 ## dahlia, the consumer
@@ -278,10 +317,11 @@ the start with `leading_sil`), and `<wb>` between words (accent phrases in Japan
 separates. Both are never adjacent. Models trained with sentence marks also want the final `?`,
 `!` or `.` before the last `sil`.
 
-Differences from Celosia's English output:
+Differences from Celosia's English output. **dahlia will move to Celosia's symbols**, not the other way
+around (decided in December 2026), so don't convert to its current format here:
 
-- **`ax` and `axr` don't exist in dahlia's inventory**, which has CMUdict's 15 vowels. amepd uses
-  both often. They need a mapping (`AH0` and `ER0` are the usual ones); this isn't decided.
+- **`ax` and `axr` don't exist in dahlia's inventory**, which has CMUdict's 15 vowels. Celosia keeps them,
+  because they are finer than CMUdict.
 - Celosia is lower case, with the stress inside the symbol.
 - Celosia drops which punctuation mark it saw, which `sil` and the sentence marks depend on.
 - dahlia's existing checkpoints were trained on g2p-en's or MFA's pronunciations. A different

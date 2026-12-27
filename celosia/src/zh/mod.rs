@@ -8,8 +8,11 @@
 //!   println!("{} {}", symbol.phoneme, symbol.label);
 //! }
 //! ```
+//!
+//! English words and letters in the text are read by the English phonemizer, see [`Phonemizer`].
 
 pub(crate) mod constant;
+pub(crate) mod english;
 pub(crate) mod lexicon;
 pub(crate) mod normalizer;
 pub(crate) mod phonemizer;

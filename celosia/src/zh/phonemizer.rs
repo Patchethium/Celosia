@@ -4,15 +4,23 @@ use anyhow::Result;
 use jieba_rs::Jieba;
 
 use super::constant::is_pause;
+use super::english::english_runs;
 use super::lexicon::{to_string, Lexicon};
 use super::normalizer::Normalizer;
 use super::pinyin::Syllable;
 use super::polyphone::{PolyphoneModel, MAX_LEN};
 use super::sandhi::{apply_tone_sandhi, Word};
-use crate::symbol::Symbol;
+use crate::en;
+use crate::symbol::{Label, Language, Symbol, SIL};
 
 static LEXICON: &[u8] = include_bytes!("data/cedict.tsv.zst");
 static MODEL: &[u8] = include_bytes!("data/g2ps.pack.zst");
+
+/// A stretch between pauses, or a part of it, in one language.
+enum Part {
+  Mandarin(Vec<Word>),
+  English(String),
+}
 
 /// Which symbols to add around the phonemes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +43,7 @@ impl Default for Options {
 /// The all-in-one phonemizer for Mandarin.
 ///
 /// `jieba-rs` splits the text into words, CC-CEDICT reads them, and g2pS decides between the
-/// readings of polyphones.
+/// readings of polyphones. English words and letters are read by [`en::Phonemizer`].
 ///
 /// Note: loading takes a while, so keep the instance alive and reuse it.
 pub struct Phonemizer {
@@ -43,6 +51,8 @@ pub struct Phonemizer {
   jieba: Jieba,
   lexicon: Lexicon,
   polyphones: PolyphoneModel,
+  /// Loaded on the first text with English in it.
+  english: Option<Box<en::Phonemizer>>,
   pub options: Options,
 }
 
@@ -55,6 +65,7 @@ impl Phonemizer {
       jieba: Jieba::new(),
       lexicon: Lexicon::new(LEXICON)?,
       polyphones: PolyphoneModel::new(bitcode::deserialize(&model)?)?,
+      english: None,
       options: Options::default(),
     })
   }
@@ -63,64 +74,106 @@ impl Phonemizer {
   ///
   /// The phonemes are the initials ([`ZH_INITIAL`](super::ZH_INITIAL)) and finals
   /// ([`ZH_FINAL`](super::ZH_FINAL)) of pinyin, the latter with the tone as it is spoken. Pauses
-  /// become one `sil` each. Letters are left out.
+  /// become one `sil` each.
+  ///
+  /// English words and letters become English phonemes ([`EN_PHONEME`](crate::en::EN_PHONEME)), with
+  /// [`Language::English`]. Acronyms are one word.
   ///
   /// **Example:**
   /// ```text
   /// "你好，一会儿见。" -> sil n i:2 h ao:3 sil i:2 h ui:4 rr:4 <wb> j ian:4 sil
+  /// "买iPhone" -> sil m ai:3 <wb> ay1 f ow2 n sil
   /// ```
   pub fn phonemize(&mut self, text: &str) -> Result<Vec<Symbol>> {
+    let groups = self.read(text)?;
+    let is_mandarin = |part: &Part| matches!(part, Part::Mandarin(_));
+    let sentence = if groups.is_empty() || groups.iter().flatten().any(is_mandarin) {
+      Language::Mandarin
+    } else {
+      Language::English
+    };
     let mut symbols = Vec::new();
     if self.options.leading_sil {
-      symbols.push(Symbol::SIL);
+      symbols.push(Symbol::sil(sentence));
     }
-    for mut words in self.read(text)? {
-      apply_tone_sandhi(&mut words);
-      for (i, word) in words.iter().enumerate() {
-        if i > 0 && self.options.word_boundaries {
-          symbols.push(Symbol::WORD_BOUNDARY);
-        }
-        for (_, syllable) in word {
-          syllable.push_symbols(&mut symbols);
+    for group in groups {
+      let mut previous = None;
+      for part in group {
+        let (language, words) = match part {
+          Part::Mandarin(words) => (Language::Mandarin, read_mandarin(words)),
+          Part::English(text) => (Language::English, self.read_english(&text)),
+        };
+        for word in words {
+          if self.options.word_boundaries {
+            if let Some(previous) = previous {
+              let both = previous == language;
+              symbols.push(Symbol::word_boundary(if both {
+                language
+              } else {
+                sentence
+              }));
+            }
+          }
+          previous = Some(language);
+          symbols.extend(word);
         }
       }
-      symbols.push(Symbol::SIL);
+      if previous.is_some() {
+        symbols.push(Symbol::sil(sentence));
+      }
     }
-    if symbols.last() != Some(&Symbol::SIL) {
-      symbols.push(Symbol::SIL);
+    if symbols.last().map(|s| s.phoneme) != Some(SIL) {
+      symbols.push(Symbol::sil(sentence));
     }
     Ok(symbols)
   }
 
-  /// The words with their dictionary tones, in groups between pauses. No group or word is empty.
-  fn read(&self, text: &str) -> Result<Vec<Vec<Word>>> {
+  /// The words with their dictionary tones, in groups between pauses. No group, part or word is
+  /// empty.
+  fn read(&self, text: &str) -> Result<Vec<Vec<Part>>> {
     let text = self.normalizer.normalize(text);
     let text = self.lexicon.simplify(&text.chars().collect::<Vec<_>>());
     let polyphones = self.read_polyphones(&text);
+    let runs = english_runs(&text);
+    let mut in_english = vec![false; text.len()];
+    for run in &runs {
+      in_english[run.clone()].fill(true);
+    }
+    let mut english = runs.into_iter().peekable();
 
-    let mut groups: Vec<Vec<Word>> = vec![Vec::new()];
+    let mut groups: Vec<Vec<Part>> = vec![Vec::new()];
     let mut start = 0;
     for token in self.jieba.cut(&to_string(&text), true) {
       let chars = token.word.chars().collect::<Vec<_>>();
       let range = start..start + chars.len();
       start = range.end;
-      if chars.iter().any(|c| is_pause(*c)) {
+      if (range.clone()).any(|i| !in_english[i] && is_pause(text[i])) {
         groups.push(Vec::new());
         continue;
       }
       let group = groups.last_mut().unwrap();
       let mut word = Word::new();
       let readings = self.lexicon.read(&chars);
-      for ((c, reading), polyphone) in chars.into_iter().zip(readings).zip(&polyphones[range]) {
+      for ((i, c), reading) in range.zip(chars).zip(readings) {
+        if in_english[i] {
+          // jieba has words like "A股" and "T恤"
+          if let Some(run) = english.next_if(|run| run.start == i) {
+            push_word(group, std::mem::take(&mut word));
+            // the English grammar would read "TCP/IP" with a "slash"
+            group.push(Part::English(to_string(&text[run]).replace('/', " ")));
+          }
+          continue;
+        }
         // a word decides about 儿 better than the model does
         let is_suffix = c == '儿' && reading == Some("r5");
-        let Some(mut reading) = polyphone.filter(|_| !is_suffix).or(reading) else {
+        let Some(mut reading) = polyphones[i].filter(|_| !is_suffix).or(reading) else {
           continue;
         };
         if reading == "r5" {
-          let previous = word
-            .last_mut()
-            .or(group.last_mut().and_then(|w| w.last_mut()));
+          let previous = word.last_mut().or(match group.last_mut() {
+            Some(Part::Mandarin(words)) => words.last_mut().and_then(|w| w.last_mut()),
+            _ => None,
+          });
           match previous {
             Some((_, previous)) if !previous.erhua && previous.rhyme != "er" => {
               previous.erhua = true;
@@ -131,12 +184,26 @@ impl Phonemizer {
         }
         word.push((c, Syllable::parse(reading)?));
       }
-      if !word.is_empty() {
-        group.push(word);
-      }
+      push_word(group, word);
     }
     groups.retain(|g| !g.is_empty());
     Ok(groups)
+  }
+
+  fn read_english(&mut self, text: &str) -> Vec<Vec<Symbol>> {
+    let english = self.english.get_or_insert_with(Default::default);
+    let words = english.phonemize(text).into_iter();
+    words
+      .filter(|word| !word.is_empty())
+      .map(|word| {
+        let symbols = word.into_iter().map(|phoneme| Symbol {
+          phoneme,
+          label: Label::None,
+          language: Language::English,
+        });
+        symbols.collect()
+      })
+      .collect()
   }
 
   /// The model's reading of each character that is a polyphone.
@@ -165,6 +232,28 @@ impl Phonemizer {
     }
     readings
   }
+}
+
+fn push_word(group: &mut Vec<Part>, word: Word) {
+  if word.is_empty() {
+    return;
+  }
+  match group.last_mut() {
+    Some(Part::Mandarin(words)) => words.push(word),
+    _ => group.push(Part::Mandarin(vec![word])),
+  }
+}
+
+fn read_mandarin(mut words: Vec<Word>) -> Vec<Vec<Symbol>> {
+  apply_tone_sandhi(&mut words);
+  let read = |word: &Word| {
+    let mut symbols = Vec::new();
+    for (_, syllable) in word {
+      syllable.push_symbols(&mut symbols);
+    }
+    symbols
+  };
+  words.iter().map(read).collect()
 }
 
 /// The length of the first sentence, or of as much of it as the model can take.

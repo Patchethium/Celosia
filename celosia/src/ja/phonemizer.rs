@@ -6,7 +6,7 @@ use haqumei::{Haqumei, HaqumeiOptions, Label as FullContextLabel};
 
 use super::constant::JA_PHONEME;
 use super::english::{has_latin_word, EnglishReader};
-use crate::symbol::{Label, Symbol};
+use crate::symbol::{Label, Language, Symbol};
 
 /// Which symbols to add around the phonemes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,10 +102,12 @@ fn mora_is_high(position: u8, accent_type: u8) -> bool {
   }
 }
 
+const SIL: Symbol = Symbol::sil(Language::Japanese);
+
 fn from_fullcontext(labels: &[FullContextLabel], options: Options) -> Result<Vec<Symbol>> {
   let mut symbols = Vec::with_capacity(labels.len() + 2);
   if options.leading_sil {
-    symbols.push(Symbol::SIL);
+    symbols.push(SIL);
   }
   // the accent phrase of the previous phoneme, `None` after a pause
   let mut prev_phrase = None;
@@ -117,8 +119,8 @@ fn from_fullcontext(labels: &[FullContextLabel], options: Options) -> Result<Vec
       .context("label without phoneme")?;
     if phoneme == "sil" || phoneme == "pau" {
       prev_phrase = None;
-      if symbols.last().is_some_and(|s| *s != Symbol::SIL) {
-        symbols.push(Symbol::SIL);
+      if symbols.last().is_some_and(|s| *s != SIL) {
+        symbols.push(SIL);
       }
       continue;
     }
@@ -138,7 +140,7 @@ fn from_fullcontext(labels: &[FullContextLabel], options: Options) -> Result<Vec
       accent_phrase.accent_phrase_position_forward,
     );
     if options.word_boundaries && prev_phrase.is_some_and(|prev| prev != phrase) {
-      symbols.push(Symbol::WORD_BOUNDARY);
+      symbols.push(Symbol::word_boundary(Language::Japanese));
     }
     prev_phrase = Some(phrase);
     symbols.push(Symbol {
@@ -147,10 +149,11 @@ fn from_fullcontext(labels: &[FullContextLabel], options: Options) -> Result<Vec
         mora.position_forward,
         accent_phrase.accent_position,
       )),
+      language: Language::Japanese,
     });
   }
-  if symbols.last() != Some(&Symbol::SIL) {
-    symbols.push(Symbol::SIL);
+  if symbols.last() != Some(&SIL) {
+    symbols.push(SIL);
   }
   Ok(symbols)
 }

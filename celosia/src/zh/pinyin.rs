@@ -1,7 +1,7 @@
 use anyhow::{bail, Result};
 
 use super::constant::{ERHUA, ZH_FINAL, ZH_INITIAL};
-use crate::symbol::{Label, Symbol};
+use crate::symbol::{Label, Language, Symbol};
 
 /// A syllable, in dahlia's initials and finals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,20 +62,24 @@ impl Syllable {
 
   pub fn push_symbols(&self, symbols: &mut Vec<Symbol>) {
     let label = Label::Tone(self.tone);
+    let language = Language::Mandarin;
     if let Some(phoneme) = self.initial {
       symbols.push(Symbol {
         phoneme,
         label: Label::None,
+        language,
       });
     }
     symbols.push(Symbol {
       phoneme: self.rhyme,
       label,
+      language,
     });
     if self.erhua {
       symbols.push(Symbol {
         phoneme: ERHUA,
         label,
+        language,
       });
     }
   }

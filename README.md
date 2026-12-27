@@ -14,9 +14,9 @@
 
 | Language | Phonemes | Status |
 | --- | --- | --- |
-| English | ARPAbet with stress (`amepd`) | Works, with rough edges in acronyms and non-ASCII letters |
+| English | ARPAbet with stress (`amepd`) | Works |
 | Japanese | romaji with pitch accent | Works, with the `ja` feature |
-| Mandarin Chinese | pinyin with tones | Works, with the `zh` feature. Latin letters are left out |
+| Mandarin Chinese | pinyin with tones | Works, with the `zh` feature. English words in the text get English phonemes |
 | French, German | `prosodylab` | G2P[^2] training only, no phonemizer yet |
 
 The Python wrapper is planned too.
@@ -63,7 +63,8 @@ fn main() -> anyhow::Result<()> {
 Mandarin needs the `zh` feature, and has the same interface: `celosia::zh::Phonemizer`. Its data
 includes a table derived from CC-CEDICT, which is licensed under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), so an app that ships it has to credit
-CC-CEDICT, see [third_party/cedict.txt](third_party/cedict.txt).
+CC-CEDICT, see [third_party/cedict.txt](third_party/cedict.txt). English words in the text are read by
+the English phonemizer, and `symbol.language` tells the two apart.
 
 There is also a small [GUI demo](examples/demo-en): `cargo run -p demo-en --release`.
 
@@ -74,7 +75,7 @@ This section briefly introduces the phonemization pipeline for each language.
 #### English
 
 1. Spell out numbers, dates, money and abbreviations with `zyphra-textnorm`, and split the sentence into words and punctuation.
-2. Look up words in `amepd` for spelling and stress.
+2. Read acronyms letter by letter, and look up the other words in `amepd` for spelling and stress.
 3. For words that have multiple spellings, use the POS tag provided by `amepd` and an `Averaged Perceptron Tagger` to disambiguate them.
 4. For OOV (out-of-vocabulary) words, predict the spelling with a g2p[^2] model.
 
@@ -86,7 +87,7 @@ This section briefly introduces the phonemization pipeline for each language.
 #### Mandarin Chinese
 
 1. Spell out numbers, dates, money and units with `zyphra-textnorm`.
-2. Segment text with `jieba-rs` into words.
+2. Segment text with `jieba-rs` into words. Leave English words to the English pipeline.
 3. Look up words in `CC-CEDICT` for pinyin and tones.
 4. For characters that have multiple readings, use [g2pS](https://huggingface.co/baicai1145/g2pS), a small transformer, to disambiguate them.
 5. Apply tone sandhi.

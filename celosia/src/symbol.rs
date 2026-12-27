@@ -26,20 +26,40 @@ impl fmt::Display for Label {
   }
 }
 
+/// The language that a symbol belongs to. The languages share some names, such as `k`, for different
+/// phonemes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Language {
+  English,
+  Japanese,
+  Mandarin,
+}
+
 /// A phoneme, pause or word boundary with its label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Symbol {
   pub phoneme: &'static str,
   pub label: Label,
+  /// Pauses and word boundaries have the language of the sentence, or of the words on both sides if
+  /// those have the same one.
+  pub language: Language,
 }
 
+#[cfg(any(feature = "ja", feature = "zh"))]
 impl Symbol {
-  pub(crate) const SIL: Symbol = Symbol {
-    phoneme: SIL,
-    label: Label::None,
-  };
-  pub(crate) const WORD_BOUNDARY: Symbol = Symbol {
-    phoneme: WORD_BOUNDARY,
-    label: Label::None,
-  };
+  pub(crate) const fn sil(language: Language) -> Symbol {
+    Symbol {
+      phoneme: SIL,
+      label: Label::None,
+      language,
+    }
+  }
+
+  pub(crate) const fn word_boundary(language: Language) -> Symbol {
+    Symbol {
+      phoneme: WORD_BOUNDARY,
+      label: Label::None,
+      language,
+    }
+  }
 }

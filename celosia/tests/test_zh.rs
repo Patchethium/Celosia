@@ -1,4 +1,4 @@
-use celosia::symbol::{Label, Symbol};
+use celosia::symbol::{Label, Language, Symbol};
 use celosia::zh::{Normalizer, Options, Phonemizer};
 
 /// `n i:3 h ao:3`: the tone follows the colon.
@@ -87,6 +87,13 @@ fn test_normalizer() {
     ("邮编100084", "邮编一零零零八四"),
     ("房间号是1203", "房间号是一二零三"),
     ("0.005", "零点零零五"),
+    // next to English
+    ("GPT-4和MP3", "GPT四和MP三"),
+    ("COVID-19", "COVID十九"),
+    ("空客A320", "空客A三二零"),
+    ("PM2.5", "PM二点五"),
+    ("C++", "C加加"),
+    ("No.1", "number 一"),
   ] {
     assert_eq!(normalizer.normalize(text), expected, "{text}");
   }
@@ -113,7 +120,7 @@ fn test_traditional_characters() {
 #[test]
 fn test_text_without_phonemes() {
   let mut phonemizer = Phonemizer::new().unwrap();
-  for text in ["", "。", " ", "，，。", "OK"] {
+  for text in ["", "。", " ", "，，。", "@#"] {
     assert_eq!(
       format(&phonemizer.phonemize(text).unwrap()),
       "sil",
@@ -131,4 +138,42 @@ fn test_options() {
   };
   let symbols = phonemizer.phonemize("我们走。").unwrap();
   assert_eq!(format(&symbols), "uo:3 m en:5 z ou:3 sil");
+}
+
+#[test]
+fn test_english_words() {
+  check(&[
+    ("A股跌了", "ey1 <wb> g u:3 <wb> d ie:1 <wb> l e:5"),
+    ("买iPhone。", "m ai:3 <wb> ay1 f ow2 n"),
+    (
+      "去年的GDP",
+      "q v:4 n ian:2 <wb> d e:5 <wb> jh iy1 d iy1 p iy1",
+    ),
+    // the third tone doesn't change across English
+    ("我bug我", "uo:3 <wb> b ah1 g <wb> uo:3"),
+    (
+      "在U.S. 市场",
+      "z ai:4 <wb> y uw1 <wb> eh1 s <wb> sh iii:4 ch ang:3",
+    ),
+    ("TCP/IP", "t iy1 s iy1 p iy1 <wb> ay1 p iy1"),
+    ("OK，好", "ow1 k ey1 sil h ao:3"),
+  ]);
+}
+
+#[test]
+fn test_languages() {
+  let mut phonemizer = Phonemizer::new().unwrap();
+  let mut languages = |text: &str| -> String {
+    let symbols = phonemizer.phonemize(text).unwrap();
+    let letter = |s: &Symbol| match s.language {
+      Language::English => 'e',
+      Language::Mandarin => 'm',
+      Language::Japanese => 'j',
+    };
+    symbols.iter().map(letter).collect()
+  };
+  // sil | uo:3 | <wb> | m ay1 <wb> b ah1 g | sil
+  assert_eq!(languages("我my bug"), "mmmeeeeeem");
+  assert_eq!(languages("my bug"), "eeeeeeee");
+  assert_eq!(languages("。"), "m");
 }
