@@ -85,3 +85,11 @@ def test_errors():
 
 def test_version():
     assert celosia.__version__
+
+
+def test_warnings_go_to_logging(caplog):
+    phonemizer = Phonemizer("en")
+    phonemizer.phonemize_batch(["a жук plays"] * 8, threads=4)
+    records = [r for r in caplog.records if r.name.startswith("celosia")]
+    assert len(records) == 8
+    assert all(r.levelname == "WARNING" and "жук" in r.getMessage() for r in records)

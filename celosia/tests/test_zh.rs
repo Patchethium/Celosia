@@ -177,3 +177,12 @@ fn test_languages() {
   assert_eq!(languages("my bug"), "eeeeeeee");
   assert_eq!(languages("。"), "m");
 }
+
+#[test]
+fn test_accented_letters_in_english() {
+  check(&[
+    ("去café喝", "q v:4 <wb> k ax f ey1 <wb> h e:1"),
+    ("听Dvořák", "t ing:1 <wb> d v ao1 r ax k"),
+    ("很naïve", "h en:3 <wb> n ay2 iy1 v"),
+  ]);
+}

@@ -18,8 +18,10 @@ lru = "0.12.3"
 # without its threads: they don't make one text faster, and slow down phonemizing several at once
 ndarray = { version = "0.16.1", features = ["serde"] }
 itertools = "0.13.0"
+log = "0.4"
 bitcode = { version = "0.6.3", features = ["serde"] }
 zstd = "0.13.2"
+unicode-normalization = "0.1.24"
 hashbrown = { version = "0.15.0", features = ["serde"] }
 # pinned: another version may read a text differently, which changes the phonemes
 zyphra-textnorm = { version = "=0.4.3", default-features = false, features = [
@@ -51,6 +53,10 @@ required-features = ["ja"]
 
 [[test]]
 name = "test_zh"
+required-features = ["zh"]
+
+[[test]]
+name = "test_zh_warnings"
 required-features = ["zh"]
 
 [[bench]]

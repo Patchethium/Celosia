@@ -297,6 +297,10 @@ impl<'py> Converter<'py> {
 
 #[pymodule]
 fn _celosia(m: &Bound<'_, PyModule>) -> PyResult<()> {
+  // Rust's warnings go to Python's `logging`. This only fails if there is a logger already
+  let _ = pyo3_log::Logger::new(m.py(), pyo3_log::Caching::LoggersAndLevels)?
+    .filter(log::LevelFilter::Warn)
+    .install();
   m.add("__version__", env!("CARGO_PKG_VERSION"))?;
   m.add_class::<Phonemizer>()
 }

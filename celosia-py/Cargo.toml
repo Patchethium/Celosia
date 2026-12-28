@@ -16,4 +16,6 @@ doctest = false
 [dependencies]
 anyhow = "1.0.75"
 celosia = { path = "../celosia", features = ["ja", "zh"] }
+log = "0.4"
 pyo3 = { version = "0.30", features = ["abi3-py310", "anyhow"] }
+pyo3-log = "0.13.5"

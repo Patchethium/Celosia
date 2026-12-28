@@ -1,5 +1,7 @@
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
+use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::UnicodeNormalization;
 
 /// `U.S.`, `F.B.I.` or the initials in `J. F. Kennedy`.
 static DOTTED_LETTERS: LazyLock<Regex> =
@@ -50,7 +52,7 @@ impl Normalizer {
       Some(_) => c[0].to_string(),
       None => format!("{} M", &c[2]),
     });
-    let text = text.chars().map(without_accent).collect::<String>();
+    let text = remove_accents(&text);
     // a sentence the grammar can't parse keeps its digits
     DIGIT
       .replace_all(&text, |c: &Captures| {
@@ -60,23 +62,42 @@ impl Normalizer {
   }
 }
 
-/// "é" -> "e", for loanwords and names. The dictionary has only ASCII letters.
-fn without_accent(c: char) -> char {
-  match c {
-    'à'..='å' => 'a',
-    'À'..='Å' => 'A',
-    'ç' => 'c',
-    'Ç' => 'C',
-    'è'..='ë' => 'e',
-    'È'..='Ë' => 'E',
-    'ì'..='ï' => 'i',
-    'Ì'..='Ï' => 'I',
-    'ñ' => 'n',
-    'Ñ' => 'N',
-    'ò'..='ö' | 'ø' => 'o',
-    'Ò'..='Ö' | 'Ø' => 'O',
-    'ù'..='ü' => 'u',
-    'Ù'..='Ü' => 'U',
-    c => c,
+/// "é" -> "e" and "ł" -> "l", for loanwords and names. The dictionary has only ASCII letters.
+///
+/// Letters of other scripts are left alone, also those that Unicode would split, such as "й" and "が".
+pub(crate) fn remove_accents(text: &str) -> String {
+  let mut result = String::with_capacity(text.len());
+  for c in text.chars() {
+    if c.is_ascii() {
+      result.push(c);
+    } else if let Some(letter) = c.nfd().next().filter(char::is_ascii_alphabetic) {
+      result.push(letter);
+    } else if let Some(letters) = without_decomposition(c) {
+      result.push_str(letters);
+    } else if !(is_combining_mark(c) && result.ends_with(|c: char| c.is_ascii_alphabetic())) {
+      result.push(c);
+    }
   }
+  result
+}
+
+/// Latin letters that aren't a plain letter with a mark to Unicode.
+fn without_decomposition(c: char) -> Option<&'static str> {
+  Some(match c {
+    'ł' => "l",
+    'Ł' => "L",
+    'ø' => "o",
+    'Ø' => "O",
+    'đ' | 'ð' => "d",
+    'Đ' | 'Ð' => "D",
+    'ı' => "i",
+    'ß' => "ss",
+    'æ' => "ae",
+    'Æ' => "Ae",
+    'œ' => "oe",
+    'Œ' => "Oe",
+    'þ' => "th",
+    'Þ' => "Th",
+    _ => return None,
+  })
 }

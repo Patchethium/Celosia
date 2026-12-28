@@ -49,6 +49,18 @@ pub fn parse_data(data: &[u8]) -> Result<PhonemizerData> {
   Ok(data)
 }
 
+/// Warns about the letters that [`naive_split`] leaves out of a normalized text. Punctuation is left out on
+/// purpose.
+fn warn_dropped(text: &str) {
+  let dropped: String = text
+    .chars()
+    .filter(|c| !c.is_ascii() && c.is_alphanumeric())
+    .collect();
+  if !dropped.is_empty() {
+    log::warn!("the English frontend can't read {dropped:?} and leaves it out of {text:?}");
+  }
+}
+
 /// The all-in-one phonemizer for English.
 ///
 /// It transforms a whole sentence into phonemes, by:
@@ -125,12 +137,19 @@ impl Phonemizer {
     }
   }
 
+  /// The g2p model's ids for the characters of a word. One outside [`EN_ALPHABET`] becomes padding, with a
+  /// warning.
   pub fn char2idx(&self, word: impl AsRef<str>) -> Vec<usize> {
+    let word = word.as_ref();
     word
-      .as_ref()
       .chars()
-      .into_iter()
-      .map(|c| self.char_map.get_by_left(&c).unwrap_or(&0).to_owned())
+      .map(|c| match self.char_map.get_by_left(&c) {
+        Some(&i) => i,
+        None => {
+          log::warn!("the English g2p model doesn't know {c:?} in {word:?}");
+          0
+        }
+      })
       .collect()
   }
 
@@ -160,6 +179,7 @@ impl Phonemizer {
   // TODO: `clone()` are everywhere and may drag the performance down
   pub fn phonemize_indices(&mut self, text: &str) -> Vec<Vec<usize>> {
     let text = self.normalizer.normalize(text);
+    warn_dropped(&text);
     self.read_words(&naive_split(&text))
   }
 
@@ -176,6 +196,7 @@ impl Phonemizer {
   pub fn phonemize_symbols(&mut self, text: &str) -> Vec<Symbol> {
     const SIL: Symbol = Symbol::sil(Language::English);
     let text = self.normalizer.normalize(text);
+    warn_dropped(&text);
     let text = PAUSE.replace_all(&text, ", ");
     let words = naive_split(&text);
     let phonemes = self.read_words(&words);

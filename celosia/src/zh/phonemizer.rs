@@ -12,6 +12,7 @@ use super::pinyin::Syllable;
 use super::polyphone::{PolyphoneModel, MAX_LEN};
 use super::sandhi::{apply_tone_sandhi, Word};
 use crate::en;
+use crate::en::normalizer::remove_accents;
 use crate::symbol::{Label, Language, Options, Symbol, SIL};
 
 static LEXICON: &[u8] = include_bytes!("data/cedict.tsv.zst");
@@ -121,7 +122,9 @@ impl Phonemizer {
   /// empty.
   fn read(&self, text: &str) -> Result<Vec<Vec<Part>>> {
     let text = self.normalizer.normalize(text);
-    let text = self.lexicon.simplify(&text.chars().collect::<Vec<_>>());
+    // before the English is looked for, so that "café" is one word
+    let text = remove_accents(&text).chars().collect::<Vec<_>>();
+    let text = self.lexicon.simplify(&text);
     let polyphones = self.read_polyphones(&text);
     let runs = english_runs(&text);
     let mut in_english = vec![false; text.len()];
@@ -131,6 +134,7 @@ impl Phonemizer {
     let mut english = runs.into_iter().peekable();
 
     let mut groups: Vec<Vec<Part>> = vec![Vec::new()];
+    let mut dropped = String::new();
     let mut start = 0;
     for token in self.jieba.cut(&to_string(&text), true) {
       let chars = token.word.chars().collect::<Vec<_>>();
@@ -156,6 +160,10 @@ impl Phonemizer {
         // a word decides about 儿 better than the model does
         let is_suffix = c == '儿' && reading == Some("r5");
         let Some(mut reading) = polyphones[i].filter(|_| !is_suffix).or(reading) else {
+          // punctuation has no reading either
+          if c.is_alphanumeric() {
+            dropped.push(c);
+          }
           continue;
         };
         if reading == "r5" {
@@ -174,6 +182,10 @@ impl Phonemizer {
         word.push((c, Syllable::parse(reading)?));
       }
       push_word(group, word);
+    }
+    if !dropped.is_empty() {
+      let text = to_string(&text);
+      log::warn!("the Mandarin frontend can't read {dropped:?} and leaves it out of {text:?}");
     }
     groups.retain(|g| !g.is_empty());
     Ok(groups)

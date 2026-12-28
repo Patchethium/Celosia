@@ -39,6 +39,12 @@ fn test_am_pm_are_separated() {
 #[test]
 fn test_accents_are_removed() {
   check("A naïve café in São Paulo", "A naive cafe in Sao Paulo");
+  check("Dvořák, Łódź and Erdős", "Dvorak, Lodz and Erdos");
+  check("Nguyễn, Đà and Straße", "Nguyen, Da and Strasse");
+  // the mark is a character of its own
+  check("cafe\u{301}", "cafe");
+  // other scripts keep theirs
+  check("й が", "й が");
 }
 
 #[test]
