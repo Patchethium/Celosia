@@ -26,7 +26,7 @@ Put them in a directory, they should look like this:
 
 ```text
 cmudict # the dictionary
-en.npz # the G2P model
+g2p.npz # the G2P model
 averaged_perceptron_tagger.pickle # the POS tagger
 ```
 
@@ -36,7 +36,7 @@ Then run:
 cargo run --release -- --lang en --assets /path/to/your/directory
 ```
 
-And you'll get a `en.pack.zst` file in the same directory, or you can specify it with `--out` or `-o`.
+And you'll get a `en.pack.zst` file in the same directory, or you can specify it with `--output` or `-o`.
 
 ### N-gram model
 

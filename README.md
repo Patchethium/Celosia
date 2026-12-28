@@ -8,7 +8,8 @@
 
 `Celosia` (/siːˈloʊʃiə/ see-LOH-shee-ə) is a Rust crate that turns a sentence of natural language into its phoneme transcript automatically, with language-specific data (stress, accent and tones). It is meant as the text frontend of a text-to-speech system, both for local inference in desktop apps and, through [Python bindings](celosia-py), for preparing training data.
 
-**🚧 WIP, DO NOT USE 🚧**
+> [!NOTE]
+> This is a dogfooding project: I write it for my own text-to-speech system, and that decides what goes into it. You are welcome to use it, but the interface and the phonemes may change without notice, and I may turn down feature requests. **Bug fixes and additions to the dictionaries are welcome**, see [Contributing](#contributing).
 
 ## Status
 
@@ -60,13 +61,15 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
+Letters and characters that the English and Mandarin phonemizers can't read are left out, with a warning through the [`log`](https://crates.io/crates/log) crate.
+
 Mandarin needs the `zh` feature, and has the same interface: `celosia::zh::Phonemizer`. Its data
 includes a table derived from CC-CEDICT, which is licensed under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), so an app that ships it has to credit
 CC-CEDICT, see [third_party/cedict.txt](third_party/cedict.txt). English words in the text are read by
 the English phonemizer, and `symbol.language` tells the two apart.
 
-From Python, see [celosia-py](celosia-py):
+From Python, see [celosia-py](celosia-py) for how to build it. The wheel has all three languages:
 
 ```python
 from celosia import Phonemizer
@@ -82,7 +85,7 @@ This section briefly introduces the phonemization pipeline for each language.
 
 #### English
 
-1. Spell out numbers, dates, money and abbreviations with `zyphra-textnorm`, and split the sentence into words and punctuation.
+1. Spell out numbers, dates, money and abbreviations with `zyphra-textnorm`, remove accents ("café"), and split the sentence into words and punctuation.
 2. Read acronyms letter by letter, and look up the other words in `amepd` for spelling and stress.
 3. For words that have multiple spellings, use the POS tag provided by `amepd` and an `Averaged Perceptron Tagger` to disambiguate them.
 4. For OOV (out-of-vocabulary) words, predict the spelling with a g2p[^2] model.
@@ -90,7 +93,8 @@ This section briefly introduces the phonemization pipeline for each language.
 #### Japanese
 
 1. Retrieve the full context label from the text with `haqumei`, a Rust port of Open JTalk.
-2. Parse the context label, retrieve accent phrases and their mora boundary information.
+2. Read English words that its dictionary doesn't have with `e2k`.
+3. Parse the context label, retrieve accent phrases and their mora boundary information.
 
 #### Mandarin Chinese
 
@@ -116,6 +120,7 @@ The `G2P` model is a small seq2seq transformer, trained with PyTorch in [train](
 ```bash
 # test
 cargo test
+cargo test -p celosia --features ja,zh
 # benchmark
 cargo bench -p celosia
 # build
@@ -126,6 +131,15 @@ cargo build --release
 - [pack](pack/README.md): packs the dictionary, the POS tagger and the G2P model into the file embedded in the library
 - [train](train/README.md): trains the G2P model
 - [AGENTS.md](AGENTS.md): architecture, known bugs and conventions, for contributors and coding agents
+
+## Contributing
+
+- **Bug fixes**: welcome. For a wrong pronunciation, an issue with the text, what Celosia gives and what is right is enough.
+- **Dictionary additions**: welcome, for words that are read wrong:
+  - English: `EXCEPTIONS` in [acronym.rs](celosia/src/en/acronym.rs)
+  - English words in Japanese: `EXCEPTIONS` in [english.rs](celosia/src/ja/english.rs)
+  - Mandarin words with several readings: `PREFERRED` in [zh.rs](pack/src/zh.rs)
+- **Features and new languages**: please open an issue first. I may not accept what I don't need myself, as I would have to maintain it.
 
 ## License
 
@@ -139,7 +153,7 @@ Celosia<sup>[wikipedia](https://en.wikipedia.org/wiki/Celosia)</sup> is a small 
 
 ## Credits
 
-The 3-rd party licences can be referred at [third_party/README.md](third_party/README.md).
+The dictionaries and models have licences of their own, which can be referred at [third_party/README.md](third_party/README.md).
 
 [^1]: `Phonemize` here refers to the procedure of transforming one or more word(s) into a phoneme sequence:  
 "hello, world" -> "hh ax l ow1", "", "w er1 l d" # Yes  

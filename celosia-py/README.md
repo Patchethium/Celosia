@@ -15,6 +15,8 @@ phonemizer.phonemize("买iPhone")
 phonemizer.phonemize_batch(texts, threads=8)
 ```
 
+Letters that the English and Mandarin frontends can't read, such as "д", and hanzi without a known reading are left out with a warning. The warnings go to Python's `logging`, under the logger `celosia`.
+
 ## Build
 
 This needs Rust 1.90, a C compiler and network access, to download the Japanese dictionary. From this directory:
@@ -25,4 +27,4 @@ pip install .
 
 `maturin build` makes a wheel in `../target/wheels`, which works with Python 3.10 and newer.
 
-The wheel contains data derived from CC-CEDICT, which is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Whoever distributes it has to credit CC-CEDICT, see `third_party/` in the repository.
+The wheel contains data derived from CC-CEDICT, which is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Whoever distributes it has to credit CC-CEDICT. The licences of the dictionaries and models are in the wheel, in `celosia-*.dist-info/licenses/third_party`.

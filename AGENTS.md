@@ -40,7 +40,7 @@ cargo test -p celosia --test test_en_words          # one test file
 cargo test -p celosia --test test_en_words test_an  # one test
 cargo test -p celosia --doc                         # doctests only
 cargo test -p celosia --features ja --test test_ja   # Japanese; not in the tests above
-cargo test -p celosia --features zh --lib --test test_zh  # Mandarin; same
+cargo test -p celosia --features zh --lib --test test_zh --test test_zh_warnings  # Mandarin; same
 cargo clippy --all-targets --features celosia/ja,celosia/zh
 cargo fmt --all                                     # 2-space indent, from rustfmt.toml
 typos                                               # spell check, configured in typos.toml
@@ -79,8 +79,9 @@ NLTK perceptron tagger (.pickle) ───────────────�
 
 1. `Normalizer` (`celosia/src/en/normalizer.rs`) spells out numbers, money, dates, units and common
    abbreviations, see [Text normalization](#text-normalization).
-2. `naive_split`: a regex tokenizer. It silently drops whatever it doesn't match: non-ASCII
-   letters (the normalizer has replaced "é" and the like), `:`, `;`, quotes and brackets `[]`.
+2. `naive_split`: a regex tokenizer. It drops whatever it doesn't match: `:`, `;`, quotes and brackets
+   `[]` silently, and non-ASCII letters with a warning ("д", since `remove_accents` in the normalizer has
+   made "é", "ř" and "ł" ASCII). Warnings go through the `log` crate, so an app only sees them if it sets up a logger.
 3. `PerceptronTagger` gives Penn Treebank tags.
 4. Acronyms are read letter by letter, see [Acronyms](#acronyms).
 5. Each other word is looked up in this order: the homograph dictionary (`homo`: word -> POS -> phonemes,
@@ -206,6 +207,8 @@ works offline, and returns dahlia's format as the Japanese one does.
 - **Tone sandhi** is dahlia's `tone_sandhi`, except for 一 before 百, 千, 万 and 亿 (`yi4 bai3`), in
   一点五, 一月 and 一号, and at the end of words like 统一, and for 哪里 and 小姐. Those follow what
   AISHELL-3's speakers say. Change the two together.
+- Accents are removed from Latin letters before the English is looked for ("café"). Letters and characters that
+  still have no reading ("д", rare hanzi) are left out with a warning, as in English.
 - **English words and letters** (`celosia/src/zh/english.rs`) go to `en::Phonemizer`, which is loaded on
   the first text that has some. They come back as Celosia's own symbols (`ey1`, without a label), and
   `Symbol::language` tells them from Mandarin ones: `k` is in both.
@@ -236,10 +239,11 @@ It only converts types. On 14,590 sentences it gave exactly what Rust gives.
 - `ndarray`'s own threads are off: they didn't speed up one text, and cost Mandarin almost half its speed with 8
   threads.
 - English keeps the g2p results of 65,536 words per thread instead of 128, as a corpus repeats them.
+- Warnings of the Rust crates go to Python's `logging` (`pyo3-log`), which prints them to stderr by default.
 - Equal symbols are the same Python object, so a corpus takes little memory.
 - Sentence marks (`?`, `!`, `.` before the last `sil`) are left to dahlia, which gets them from the text.
-- The wheel (40 MB, of which 17 MB are the Japanese dictionary) doesn't include `third_party/`. Add it before publishing the wheel anywhere, since
-  CC-CEDICT has to be credited.
+- The wheel is 40 MB, of which 17 MB are the Japanese dictionary. It includes `third_party/`, since CC-CEDICT has to
+  be credited, through symbolic links in `celosia-py/`. The licences of the Rust crates aren't in it.
 
 ### Ids and their offsets
 
@@ -280,8 +284,7 @@ of the `PhonemizerData` tuple: dictionaries, tagger and model weights.
   one `Phonemizer` and reuse it.
 
 To rebuild it, put `cmudict`, `averaged_perceptron_tagger.pickle` and **`g2p.npz`** in one
-directory (`pack/README.md` says `en.npz`, but the code reads `g2p.npz`; it also calls the output
-flag `--out`, which is really `--output`/`-o`):
+directory:
 
 ```bash
 cargo run --release -p pack -- --lang en --assets /path/to/assets --output celosia/src/en/data/en.pack.zst
@@ -324,7 +327,6 @@ and add a regression test with the fix.
 
 - **A middle initial "I." is read as a numeral**: "Robert I. Bouck" becomes "Robert the first."
   (`zyphra-textnorm`).
-- **Characters outside the alphabet map to id 0 (`<pad>`)** in `char2idx`, instead of an error.
 
 ## dahlia, the consumer
 
